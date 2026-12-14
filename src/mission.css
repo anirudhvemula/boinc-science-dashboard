@@ -1,0 +1,126 @@
+/* Mission-control layer: visible identity, science context, and restrained telemetry motion. */
+
+.topbar-scale-control { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 7px; border: 1px solid rgba(130, 192, 196, .18); border-radius: 5px; background: rgba(17, 39, 47, .55); color: #8bceca; }
+.topbar-scale-control > span { font: 600 11px var(--display); }
+.topbar-scale-control select { max-width: 70px; border: 0; outline: 0; background: transparent; color: #a8c5c5; font: 8px var(--mono); cursor: pointer; }
+.topbar-scale-control select option { background: #0b1720; color: #d0dddf; }
+.topbar-actions { gap: 12px; }
+
+.refresh-progress { position: relative; z-index: 2; height: 3px; overflow: hidden; background: rgba(113, 220, 208, .08); }
+.refresh-progress span { display: block; width: 30%; height: 100%; border-radius: 3px; background: linear-gradient(90deg, transparent, #4caaa2 38%, #d0fff5 56%, transparent); animation: dashboard-loading 1.7s ease-in-out infinite; }
+.dashboard-overview { position: relative; padding-bottom: 36px; }
+.dashboard-overview .metrics-grid { position: relative; z-index: 1; margin: 0; }
+.compute-wave-background { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: #7bc8bf; opacity: .28; }
+.compute-wave-layer-a { opacity: .8; animation: compute-wave-drift 17s ease-in-out infinite alternate; }
+.compute-wave-layer-b { opacity: .52; animation: compute-wave-drift 23s ease-in-out -4s infinite alternate-reverse; }
+.compute-wave-cyan { stroke: #72d4c8; opacity: .62; }
+.compute-wave-amber { stroke: #dca77c; opacity: .46; }
+.compute-wave-muted { stroke: #91a8ad; opacity: .55; }
+
+.mission-banner { position: relative; min-height: 246px; display: flex; align-items: center; overflow: hidden; padding: 31px 34px; margin: 0 0 19px; border: 1px solid rgba(113, 220, 208, .22); border-radius: 10px; background: radial-gradient(ellipse at 76% 52%, rgba(57, 130, 128, .22), transparent 35%), linear-gradient(112deg, #0e2029 0%, #0b1821 57%, #10252b 100%); box-shadow: inset 0 1px rgba(217, 250, 246, .035), 0 16px 40px rgba(0, 0, 0, .14); }
+.mission-banner::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .38; background: repeating-linear-gradient(0deg, transparent 0 31px, rgba(113, 220, 208, .035) 32px), repeating-linear-gradient(90deg, transparent 0 54px, rgba(113, 220, 208, .025) 55px); mask-image: linear-gradient(90deg, transparent, black 58%, black); }
+.mission-banner::after { content: ''; position: absolute; z-index: 1; top: 0; bottom: 0; left: 0; width: 24%; pointer-events: none; background: linear-gradient(90deg, transparent, rgba(113, 220, 208, .035), transparent); transform: translateX(-140%) skewX(-14deg); animation: mission-scan 12s ease-in-out infinite; }
+.mission-copy { position: relative; z-index: 2; width: min(660px, 69%); }
+.mission-code { color: #64858b; }
+.mission-copy h1 { margin: 18px 0 10px; color: #eef7f6; font: 600 clamp(29px, 3.1vw, 42px)/1 var(--display); letter-spacing: -.045em; }
+.mission-copy h1 em { color: #83dfd1; font-style: normal; font-weight: 500; }
+.mission-copy > p { max-width: 480px; margin: 0; color: #97aaad; font-size: 12px; line-height: 1.55; }
+.mission-readouts { display: flex; flex-wrap: wrap; gap: 8px 17px; margin-top: 24px; color: #83a5a8; font: 8px var(--mono); letter-spacing: .055em; }
+.mission-readouts > span { display: inline-flex; align-items: center; gap: 6px; }
+.mission-readouts .meta-dot { width: 5px; height: 5px; }
+.mission-visual { position: absolute; top: 50%; right: 8%; width: 276px; height: 276px; transform: translateY(-50%); opacity: .9; }
+.mission-gridlines { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, rgba(113, 220, 208, .12) 1px, transparent 1.5px) 0 0/15px 15px; mask-image: radial-gradient(circle, black 0%, transparent 72%); }
+.mission-orbit { position: absolute; top: 50%; left: 50%; border: 1px solid rgba(113, 220, 208, .19); border-radius: 50%; transform: translate(-50%, -50%); }
+.mission-orbit-outer { width: 258px; height: 258px; border-style: dashed; animation: mission-orbit 22s linear infinite; }
+.mission-orbit-mid { width: 194px; height: 194px; border-color: rgba(113, 220, 208, .24); transform: translate(-50%, -50%) rotateX(61deg) rotate(-28deg); }
+.mission-orbit-inner { width: 130px; height: 130px; border-color: rgba(113, 220, 208, .18); animation: mission-orbit 16s linear infinite reverse; }
+.mission-core { position: absolute; top: 50%; left: 50%; display: grid; place-items: center; width: 58px; height: 58px; border: 1px solid rgba(113, 220, 208, .42); border-radius: 50%; background: radial-gradient(circle, rgba(70, 150, 145, .24), rgba(9, 24, 30, .82)); color: #9be8de; box-shadow: 0 0 32px rgba(69, 190, 179, .18), inset 0 0 17px rgba(69, 190, 179, .12); transform: translate(-50%, -50%); }
+.mission-core svg { width: 36px; height: 36px; }
+.mission-core { animation: mission-pulse 3s ease-in-out infinite; }
+.mission-satellite { position: absolute; width: 7px; height: 7px; border: 1px solid #0a1b20; border-radius: 50%; background: #84e2d6; box-shadow: 0 0 12px rgba(132, 226, 214, .8); }
+.satellite-a { animation: satellite-ping 2.2s ease-in-out infinite; }
+.satellite-a { top: 32px; left: 60px; }.satellite-b { right: 27px; bottom: 67px; width: 5px; height: 5px; background: #e6ad72; box-shadow: 0 0 10px rgba(230, 173, 114, .6); }
+.mission-visual-label { position: absolute; right: 0; bottom: 27px; color: #5e8387; font: 7px/1.6 var(--mono); letter-spacing: .12em; text-align: right; }
+.mission-edge-label { position: absolute; top: 14px; right: 16px; color: #4d6c73; font: 7px var(--mono); letter-spacing: .08em; }
+
+.project-status-grid { gap: 12px; margin-bottom: 16px; }
+.project-status-card { position: relative; overflow: hidden; padding: 15px; border-color: color-mix(in srgb, var(--project-accent), transparent 81%); border-radius: 8px; background: linear-gradient(145deg, rgba(17, 34, 44, .92), rgba(10, 21, 29, .95)); animation: card-telemetry-in .48s both; transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease; }
+.project-status-card::before { content: ''; position: absolute; inset: 0 auto auto 0; width: 100%; height: 1px; background: linear-gradient(90deg, transparent, var(--project-accent), transparent); opacity: .6; }
+.project-status-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--project-accent), transparent 56%); box-shadow: 0 9px 26px rgba(0, 0, 0, .2); }
+.project-status-card:nth-child(2) { animation-delay: .06s; }.project-status-card:nth-child(3) { animation-delay: .12s; }.project-status-card:nth-child(4) { animation-delay: .18s; }.project-status-card:nth-child(5) { animation-delay: .24s; }.project-status-card:nth-child(6) { animation-delay: .3s; }
+.project-accent-dot { box-shadow: 0 0 10px color-mix(in srgb, var(--project-accent), transparent 24%); }
+.project-progress-track { position: relative; height: 4px; }
+.project-progress-track span { position: relative; overflow: hidden; box-shadow: 0 0 9px color-mix(in srgb, var(--project-accent), transparent 58%); }
+.project-progress-track.has-active span::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .5), transparent); transform: translateX(-120%); animation: progress-sweep 3.5s ease-in-out infinite; }
+.project-briefing { padding-top: 12px; margin-top: 12px; border-top: 1px solid rgba(159, 197, 207, .1); }
+.briefing-heading { display: flex; justify-content: space-between; gap: 8px; color: #779295; font: 7px var(--mono); letter-spacing: .075em; }
+.briefing-heading span:last-child { color: #72bfb4; }
+.project-briefing > p { display: -webkit-box; min-height: 54px; overflow: hidden; margin: 8px 0 0; color: #a0b3b5; font-size: 10px; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.briefing-application { display: grid; gap: 3px; padding-top: 8px; margin-top: 7px; border-top: 1px solid rgba(159, 197, 207, .06); }
+.briefing-application strong { overflow: hidden; color: #c1d9d5; font: 8px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.briefing-application span { color: #81979a; font-size: 9px; line-height: 1.5; }
+.project-briefing > a { display: inline-block; overflow: hidden; max-width: 100%; margin-top: 10px; color: var(--project-accent); font: 8px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.project-briefing > a:hover { color: #d2fff4; }
+
+.task-card { border-left: 2px solid color-mix(in srgb, var(--project-accent), transparent 15%); }
+.task-project { color: var(--project-accent); }
+.task-card .ring-progress, .task-card:not(.is-running) .ring-progress { stroke: var(--project-accent); }
+.task-card .progress-fill.waiting { background: linear-gradient(90deg, color-mix(in srgb, var(--project-accent), transparent 36%), var(--project-accent)); }
+.task-card .progress-fill.running { background: linear-gradient(90deg, color-mix(in srgb, var(--project-accent), #0b1920 24%), var(--project-accent)); }
+.project-status-title > .project-accent-dot { flex: none; }
+.project-status-title > strong { min-width: 0; flex: 1; }
+.project-status-title > .project-status-icon { display: grid; place-items: center; width: 20px; height: 20px; flex: none; color: var(--project-accent); }
+.project-status-title > .project-status-icon svg, .project-status-title > .project-status-icon img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.task-discipline-icon .mcm-protein-icon, .project-orbit .mcm-protein-icon { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 4px; }
+.task-discipline-icon .mcm-protein-icon, .project-orbit .mcm-protein-icon { padding: 2px; background: #f7f7f2; }
+.task-science-note { color: #82b2ad; font: 7px var(--mono); letter-spacing: .035em; }
+.briefing-marker-note { margin-top: 7px; color: #809797; font-size: 8px; line-height: 1.4; }
+.science-card .project-orbit .mcm-protein-icon { border: 1px solid var(--project-accent); }
+.science-card .project-orbit { padding: 3px; }
+
+.task-card.is-running { border-color: rgba(113, 220, 208, .19); box-shadow: inset 2px 0 0 rgba(113, 220, 208, .42); }
+.task-card.is-running .progress-fill { animation: progress-glow 4s ease-in-out infinite; }
+.task-card .progress-fill { position: relative; overflow: hidden; }
+.task-card.is-running .progress-fill::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(232, 255, 250, .62), transparent); transform: translateX(-120%); animation: progress-sweep 3.5s ease-in-out infinite; }
+.task-card.is-running .task-status i { animation: pulse 1.7s ease-in-out infinite; }
+.contribution-chart path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: chart-trace 1.4s cubic-bezier(.3,.7,.2,1) forwards; }
+.contribution-chart g:nth-of-type(2) path { animation-delay: .08s; }.contribution-chart g:nth-of-type(3) path { animation-delay: .16s; }.contribution-chart g:nth-of-type(4) path { animation-delay: .24s; }.contribution-chart g:nth-of-type(5) path { animation-delay: .32s; }
+
+.telemetry-dock { position: fixed; z-index: 7; right: 0; bottom: 0; left: 252px; display: flex; align-items: center; gap: 13px; min-height: 42px; padding: 7px 22px; border-top: 1px solid rgba(113, 220, 208, .17); background: #050e15; color: #a3b7b9; box-shadow: 0 -8px 24px rgba(0, 0, 0, .18); font: 9px var(--mono); letter-spacing: .04em; }
+.telemetry-client { display: inline-flex; align-items: center; gap: 7px; color: #88dac3; font-weight: 700; white-space: nowrap; }
+.telemetry-client i { width: 7px; height: 7px; border-radius: 50%; background: #83d9a5; box-shadow: 0 0 9px rgba(131, 217, 165, .68); animation: pulse 1.7s ease-in-out infinite; }
+.telemetry-dock.disconnected .telemetry-client { color: #c19a7c; }.telemetry-dock.disconnected .telemetry-client i { background: #c19a7c; box-shadow: none; animation: none; }
+.telemetry-dock strong { color: #d4e4e3; font-weight: 600; white-space: nowrap; }
+.telemetry-divider { width: 1px; height: 15px; flex: none; background: rgba(151, 189, 192, .17); }
+.telemetry-resource { display: inline-flex; gap: 6px; align-items: center; color: #81999d; white-space: nowrap; }.telemetry-resource b { color: #b5d0cf; font-weight: 600; }
+.telemetry-unavailable { display: inline-flex; gap: 4px; align-items: center; color: #6f888b; white-space: nowrap; }.telemetry-unavailable b { color: #98abae; font-weight: 500; }
+.telemetry-limit { overflow: hidden; margin-left: auto; color: #617a80; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.main-content { padding-bottom: 42px; }
+.empty-illustration.is-loading::after { content: ''; position: absolute; inset: -5px; border: 1px solid rgba(113, 220, 208, .16); border-top-color: #9ae9df; border-right-color: rgba(113, 220, 208, .62); border-radius: 50%; animation: rotate 1.6s linear infinite; }
+
+@keyframes mission-orbit { to { transform: translate(-50%, -50%) rotate(360deg); } }
+@keyframes compute-wave-drift { to { transform: translateY(-7px); } }
+@keyframes dashboard-loading { from { transform: translateX(-120%); } to { transform: translateX(390%); } }
+@keyframes mission-scan { 0%, 5% { transform: translateX(-140%) skewX(-14deg); opacity: 0; } 16% { opacity: .9; } 38%, 100% { transform: translateX(480%) skewX(-14deg); opacity: 0; } }
+@keyframes mission-pulse { 0%, 100% { transform: translate(-50%, -50%) scale(.98); opacity: .86; } 50% { transform: translate(-50%, -50%) scale(1.04); opacity: 1; } }
+@keyframes satellite-ping { 0%, 100% { transform: scale(.85); opacity: .58; } 50% { transform: scale(1.2); opacity: 1; } }
+@keyframes progress-sweep { 0%, 28% { transform: translateX(-120%); } 68%, 100% { transform: translateX(160%); } }
+@keyframes progress-glow { 0%, 100% { opacity: .82; } 50% { opacity: 1; } }
+@keyframes card-telemetry-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes chart-trace { to { stroke-dashoffset: 0; } }
+
+@media (max-width: 1000px) { .mission-visual { right: 3%; opacity: .55; transform: translateY(-50%) scale(.85); transform-origin: center right; }.mission-copy { width: min(640px, 78%); } }
+@media (max-width: 1160px) { .telemetry-dock { left: 220px; } }
+@media (max-width: 900px) { .telemetry-dock { left: 67px; } }
+@media (max-width: 760px) {
+  .topbar-scale-control { gap: 4px; padding: 0 5px; }.topbar-scale-control select { max-width: 60px; }
+  .dashboard-overview { padding-bottom: 30px; }.dashboard-overview .metrics-grid { margin: 0; }
+  .mission-banner { min-height: 242px; padding: 27px 23px; }.mission-copy { width: 84%; }.mission-visual { right: -45px; opacity: .28; }.mission-readouts { gap: 8px 12px; }
+  .project-briefing > p { min-height: 0; -webkit-line-clamp: 5; }
+  .telemetry-dock { flex-wrap: wrap; gap: 7px 10px; padding: 7px 12px; font-size: 8px; }.telemetry-limit { flex-basis: 100%; margin-left: 0; }.main-content { padding-bottom: 62px; }
+}
+@media (max-width: 540px) {
+  .topbar-actions { gap: 7px; }.topbar-scale-control > span { font-size: 10px; }.topbar-scale-control select { max-width: 53px; font-size: 7px; }.live-status { gap: 5px; }
+  .mission-banner { min-height: 256px; padding: 23px 17px; }.mission-copy { width: 100%; }.mission-copy h1 { max-width: 320px; font-size: 31px; }.mission-copy > p { max-width: 300px; font-size: 11px; }.mission-visual { right: -108px; opacity: .18; }.mission-readouts { max-width: 270px; margin-top: 18px; font-size: 7px; }.mission-edge-label { display: none; }
+  .telemetry-dock { left: 0; justify-content: flex-start; }
+}
