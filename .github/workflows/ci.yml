@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Type check and build frontend
+        run: pnpm build
+      - name: Lint frontend
+        run: pnpm lint
+      - name: Test frontend logic
+        run: pnpm test
+      - name: Lint Rust
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
+      - name: Test Rust
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Build Windows installers
+        uses: tauri-apps/tauri-action@v1
+        with:
+          projectPath: src-tauri
+          args: --bundles nsis,msi
+          uploadWorkflowArtifacts: true

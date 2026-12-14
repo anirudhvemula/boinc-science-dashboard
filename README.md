@@ -10,11 +10,13 @@ The dashboard is read-only with respect to BOINC. It sends status requests to th
 - Experiment view with task status, progress, CPU/GPU classification, time estimates, deadlines, and scheduling information when BOINC provides it.
 - Per-project status summaries and science descriptions for supported projects.
 - Statistics and My Impact pages for locally saved credit snapshots and observed task completions.
+- Hardware page for BOINC-reported processor, memory, and peak CPU/accelerator capability, plus live CPU and optional NVIDIA GPU utilization.
+- Locally derived contribution achievements, plus optional hidden-window desktop notifications and start at login.
 - Tray support, single-instance launch behavior, and background polling while the dashboard window is hidden.
-- Local contribution history saved in the application data directory as `history.json`.
+- Local contribution history saved in the application data directory as `history.json`, with JSON import and export.
 - Text-size and motion preferences, plus an option to close the window to the system tray.
 
-The Hardware and Community pages are informational placeholders; system-wide utilization, FLOPS, and community rankings are not currently provided.
+The Community page is still planned. CPU utilization is measured locally. NVIDIA GPU utilization is available when NVML can access a supported NVIDIA driver; other GPU vendors may not report live load. BOINC peak capability is not measured throughput, and temperature and power draw are not available.
 
 ## Requirements
 
@@ -84,15 +86,20 @@ BOINC GUI RPC data stays on the computer. The app connects only to the local cli
 
 ## Local history
 
-The Rust background poller records project credit snapshots and task completion observations in `history.json` under Tauri's application data directory. Writes use a temporary file before replacing the saved history. The history remains on this device unless a user exports it.
+The Rust background poller is the only writer of native contribution history. It records a credit snapshot when project values or task counts change, and otherwise keeps an hourly sample. Writes use a temporary file before replacing `history.json` under Tauri's application data directory. Snapshots and task-state records are capped at 20,000 entries. Use **My impact** to export the file or merge a previous export.
 
 History starts when the app first observes the client. It cannot reconstruct results or credit changes that happened before tracking began. If the app is fully quit long enough for BOINC's recent-results feed to expire, some completions may not be observed.
 
 Credit values come from BOINC project status. Host credit is associated with this computer; account credit can include the volunteer's other hosts for that project. Locally observed completion events are separate from project credit and do not measure scientific discoveries.
 
+Desktop notifications are optional and can be enabled in **Settings** after granting Windows notification permission. They are sent for completions and achievement milestones while the window is hidden. **Start at login** is also optional and off by default.
+
 ## Project structure
 
-- `src/` — React and TypeScript interface, task and project views, and local history handling.
+- `src/` — React and TypeScript interface.
+- `src/hooks/` — BOINC snapshot, history, and settings lifecycle.
+- `src/pages/` and `src/context/` — page views and shared settings state.
+- `src/lib/` — formatting, statistics, achievements, and settings options.
 - `src-tauri/src/rpc.rs` — loopback connection, BOINC GUI RPC framing, and XML parsing.
 - `src-tauri/src/lib.rs` — Tauri commands, tray behavior, polling, and persistent history.
 - `src-tauri/capabilities/` — permissions granted to the application window.

@@ -40,14 +40,17 @@ const projectScience: Array<{ matches: RegExp; details: ProjectScience }> = [
   {
     matches: /worldcommunitygrid\.org|world community grid|worldcommunitygrid/i,
     details: {
-      summary: "Jurisica Lab’s Mapping Cancer Markers project searches combinations of molecular markers from patient samples, aiming to support earlier detection, risk assessment, prognosis, and treatment-response research. Its BOINC application explores a large combinatorial search; researchers interpret and validate the results.",
-      applicationSummary: (application) => /mapping cancer markers|\bmcm\b/i.test(application ?? "")
-        ? "An MCM1 work unit searches multiple combinations of potential markers as one part of a larger analysis. BOINC reports the work-unit identifier, but does not identify a specific gene or marker for this task; none is inferred here."
-        : application ? "This application name is reported by BOINC. World Community Grid hosts distinct research workloads, so this task’s specific science is not inferred from an unfamiliar application name." : null,
-      scienceSourceName: "Jurisica Lab · Mapping Cancer Markers",
-      scienceSourceUrl: "https://www.cs.toronto.edu/~juris/jlab/mcm.html?tab=description",
-      applicationSourceName: "World Community Grid · Task FAQ",
-      applicationSourceUrl: "https://worldcommunitygrid.org/research/mcm1/faq.s",
+      summary: "World Community Grid hosts separate volunteer-computing applications for research projects. The application reported for each task determines which project summary applies.",
+      applicationSummary: (application) => {
+        if (!application) return null;
+        if (/mapping cancer markers|\bmcm\b/i.test(application)) return "Mapping Cancer Markers analyzes combinations of molecular markers from patient samples. A work-unit identifier does not identify a specific gene or marker, so none is inferred here.";
+        if (/african rainfall|rainfall project|\barp\b/i.test(application)) return "The African Rainfall Project analyzes rainfall observations to improve understanding of precipitation patterns in Africa. The task name does not identify a particular result.";
+        return "This application name is reported by BOINC. World Community Grid has hosted distinct research workloads, so the science is not inferred from an unfamiliar application name.";
+      },
+      scienceSourceName: "World Community Grid · Research projects",
+      scienceSourceUrl: "https://www.worldcommunitygrid.org/research",
+      applicationSourceName: "World Community Grid · Project research",
+      applicationSourceUrl: "https://www.worldcommunitygrid.org/research",
     },
   },
   {
@@ -110,7 +113,7 @@ const projectScience: Array<{ matches: RegExp; details: ProjectScience }> = [
         if (/binary.*radio.*pulsar.*meer.?kat|meer.?kat.*binary.*radio.*pulsar/i.test(application)) return "Searches MeerKAT radio-telescope data for very short-period binary pulsars: rapidly rotating neutron stars in compact orbiting systems. The search uses volunteer computing; BOINC progress does not indicate a candidate or discovery.";
         return "The application name is reported by BOINC. Einstein@Home runs different searches over radio, gamma-ray, and gravitational-wave data, so the dataset is not inferred from an unfamiliar name.";
       },
-      scienceSourceName: "NASA Science · Einstein@Home",
+      scienceSourceName: "Max Planck Institute · Einstein@Home",
       scienceSourceUrl: "https://www.aei.mpg.de/43575/einstein-home",
       applicationSourceName: "Max Planck Institute · Radio pulsars",
       applicationSourceUrl: "https://www.aei.mpg.de/pulsars",
@@ -123,16 +126,60 @@ export function getProjectScience(url: string, name: string): ProjectScience | n
   return projectScience.find((entry) => entry.matches.test(identity))?.details ?? null;
 }
 
-const projectColors = ["#70d9ce", "#e6ad72", "#9f9af2", "#8ac78e", "#6fb9e7", "#e884a6"];
+export type ProjectAppearance = {
+  accent: string;
+  icon: "molecule" | "orbit";
+  displayName: (taskName: string, application: string | null) => string;
+  isHighlightedTask: (taskName: string, application: string | null) => boolean;
+};
+
+const defaultAppearance: ProjectAppearance = {
+  accent: "#70d9ce",
+  icon: "orbit",
+  displayName: (taskName) => taskName,
+  isHighlightedTask: () => false,
+};
+
+const appearanceRegistry: Array<{ matches: RegExp; appearance: ProjectAppearance }> = [
+  { matches: /einstein\.phys|einstein@home|einsteinathome/i, appearance: { ...defaultAppearance, accent: "#6fb9e7" } },
+  { matches: /milkyway\.cs|milkyway@home|milkywayathome/i, appearance: { ...defaultAppearance, accent: "#e6ad72" } },
+  { matches: /escatter11\.fullerton|nfs@home/i, appearance: { ...defaultAppearance, accent: "#a49af2" } },
+  {
+    matches: /worldcommunitygrid|world community grid|\bwcg\b/i,
+    appearance: {
+      ...defaultAppearance,
+      accent: "#88cf9a",
+      icon: "molecule",
+      isHighlightedTask: (taskName, application) => /^MCM1_/i.test(taskName) || /mapping cancer markers|\bmcm\b/i.test(application ?? ""),
+      displayName: (taskName, application) => /^MCM1_/i.test(taskName) || /mapping cancer markers|\bmcm\b/i.test(application ?? "") ? `Mapping Cancer Markers · ${taskName}` : taskName,
+    },
+  },
+  { matches: /climateprediction/i, appearance: { ...defaultAppearance, accent: "#70d9ce" } },
+  { matches: /lhcathome|lhc@home/i, appearance: { ...defaultAppearance, accent: "#e884a6" } },
+];
+
+export function getProjectAppearance(url: string, name: string): ProjectAppearance {
+  const identity = `${url} ${name}`;
+  const appearance = appearanceRegistry.find((entry) => entry.matches.test(identity))?.appearance;
+  return appearance ?? { ...defaultAppearance, accent: fallbackProjectColor(identity) };
+}
+
+export function isHighlightedTask(task: { name: string; application: string | null; projectName: string; projectUrl: string }): boolean {
+  return getProjectAppearance(task.projectUrl, task.projectName).isHighlightedTask(task.name, task.application);
+}
+
+export function taskDisplayName(task: { name: string; application: string | null; projectName: string; projectUrl: string }): string {
+  return getProjectAppearance(task.projectUrl, task.projectName).displayName(task.name, task.application);
+}
 
 export function projectColor(identity: string): string {
-  const normalized = identity.toLowerCase();
-  if (/einstein\.phys|einstein@home|einsteinathome/.test(normalized)) return "#6fb9e7";
-  if (/milkyway\.cs|milkyway@home|milkywayathome/.test(normalized)) return "#e6ad72";
-  if (/escatter11\.fullerton|nfs@home/.test(normalized)) return "#a49af2";
-  if (/worldcommunitygrid|world community grid|wcg/.test(normalized)) return "#88cf9a";
-  if (/climateprediction/.test(normalized)) return "#70d9ce";
-  if (/lhcathome|lhc@home/.test(normalized)) return "#e884a6";
+  const appearance = appearanceRegistry.find((entry) => entry.matches.test(identity));
+  if (appearance) return appearance.appearance.accent;
+  return fallbackProjectColor(identity);
+}
+
+function fallbackProjectColor(identity: string): string {
+  const projectColors = ["#70d9ce", "#e6ad72", "#9f9af2", "#8ac78e", "#6fb9e7", "#e884a6"];
   let hash = 0;
   for (const character of identity) hash = (hash * 31 + character.charCodeAt(0)) | 0;
   return projectColors[Math.abs(hash) % projectColors.length];

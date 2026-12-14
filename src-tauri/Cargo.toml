@@ -1,0 +1,34 @@
+[package]
+name = "boinc-science-dashboard"
+version = "0.1.0"
+description = "A science-first desktop companion for BOINC"
+authors = ["BOINC Science Dashboard"]
+edition = "2021"
+
+[lib]
+name = "boinc_science_dashboard_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+roxmltree = "0.20"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-autostart = "2"
+ts-rs = "12"
+sysinfo = "0.40.5"
+nvml-wrapper = "0.13.0"
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2.5.5"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

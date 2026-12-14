@@ -6,6 +6,7 @@ export default defineConfig(({ mode }) => {
   const tauriDebug = env.TAURI_ENV_DEBUG === "true" || loadEnv(mode, ".", "TAURI_ENV_").TAURI_ENV_DEBUG === "true";
   return {
     plugins: [react()],
+    publicDir: false,
     clearScreen: false,
     build: {
       target: tauriDebug ? "esnext" : "es2022",

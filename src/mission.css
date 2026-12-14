@@ -71,11 +71,8 @@
 .project-status-title > strong { min-width: 0; flex: 1; }
 .project-status-title > .project-status-icon { display: grid; place-items: center; width: 20px; height: 20px; flex: none; color: var(--project-accent); }
 .project-status-title > .project-status-icon svg, .project-status-title > .project-status-icon img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.task-discipline-icon .mcm-protein-icon, .project-orbit .mcm-protein-icon { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 4px; }
-.task-discipline-icon .mcm-protein-icon, .project-orbit .mcm-protein-icon { padding: 2px; background: #f7f7f2; }
 .task-science-note { color: #82b2ad; font: 7px var(--mono); letter-spacing: .035em; }
 .briefing-marker-note { margin-top: 7px; color: #809797; font-size: 8px; line-height: 1.4; }
-.science-card .project-orbit .mcm-protein-icon { border: 1px solid var(--project-accent); }
 .science-card .project-orbit { padding: 3px; }
 
 .task-card.is-running { border-color: rgba(113, 220, 208, .19); box-shadow: inset 2px 0 0 rgba(113, 220, 208, .42); }

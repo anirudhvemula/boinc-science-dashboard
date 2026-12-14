@@ -1,4 +1,4 @@
-import type { ContributionHistory, DashboardSnapshot, HistorySnapshot } from "./types";
+import type { ContributionHistory, HistorySnapshot } from "./types";
 
 export const historyStorageKey = "boinc-contribution-history-v1";
 
@@ -64,63 +64,6 @@ export function parseHistory(value: unknown): ContributionHistory {
   };
 }
 
-export function recordSnapshot(history: ContributionHistory, snapshot: DashboardSnapshot, capturedAt = new Date()): ContributionHistory {
-  const isoTime = capturedAt.toISOString();
-  const trackingStartedAt = history.trackingStartedAt ?? isoTime;
-  let changed = trackingStartedAt !== history.trackingStartedAt;
-  const taskStates = { ...history.taskStates };
-  const completions = [...history.completions];
-  const completionIds = new Set(completions.map((event) => event.id));
-
-  for (const task of snapshot.tasks) {
-    const completionDate = task.completedAt !== null && task.completedAt > 0 ? new Date(task.completedAt * 1000) : null;
-    const completedAt = completionDate && Number.isFinite(completionDate.getTime()) ? completionDate.toISOString() : null;
-    const reportedDuringTracking = task.reported && completedAt !== null && Date.parse(completedAt) >= Date.parse(trackingStartedAt);
-    const observedTransition = task.completed && taskStates[task.id] === false;
-    if ((reportedDuringTracking || observedTransition) && !completionIds.has(task.id)) {
-      completions.push({
-        id: task.id,
-        taskId: task.id,
-        taskName: task.name,
-        projectName: task.projectName,
-        projectUrl: task.projectUrl,
-        observedAt: isoTime,
-        completedAt,
-      });
-      completionIds.add(task.id);
-      changed = true;
-    }
-    if (taskStates[task.id] !== task.completed) changed = true;
-    taskStates[task.id] = task.completed;
-  }
-
-  const dailySnapshot: HistorySnapshot = {
-    capturedAt: isoTime,
-    endpoint: snapshot.endpoint,
-    projects: snapshot.projects.map((project) => ({ ...project })),
-    knownTasks: snapshot.tasks.length,
-    activeTasks: snapshot.tasks.filter((task) => isActiveStatus(task.status)).length,
-  };
-
-  const previousForDay = history.snapshots.find((item) => item.capturedAt.slice(0, 10) === isoTime.slice(0, 10));
-  const sameDailyValues = previousForDay !== undefined
-    && previousForDay.endpoint === dailySnapshot.endpoint
-    && previousForDay.knownTasks === dailySnapshot.knownTasks
-    && previousForDay.activeTasks === dailySnapshot.activeTasks
-    && JSON.stringify(previousForDay.projects) === JSON.stringify(dailySnapshot.projects);
-  if (!sameDailyValues) changed = true;
-  if (!changed) return history;
-
-  return {
-    version: 1,
-    trackingStartedAt,
-    snapshots: dedupeSnapshots([...history.snapshots.filter((item) => item !== previousForDay), dailySnapshot]),
-    completions: dedupeCompletions(completions),
-    // Keep storage bounded while retaining state for currently observed results.
-    taskStates: Object.fromEntries(Object.entries(taskStates).slice(-20_000)),
-  };
-}
-
 export function mergeHistory(current: ContributionHistory, imported: ContributionHistory): ContributionHistory {
   const trackingStartedAt = [current.trackingStartedAt, imported.trackingStartedAt].filter((item): item is string => !!item).sort()[0] ?? null;
   return {
@@ -133,17 +76,15 @@ export function mergeHistory(current: ContributionHistory, imported: Contributio
 }
 
 export function isActiveStatus(status: string): boolean {
-  return ["Running", "Active", "Finishing", "Wrapping up", "Stopping", "Suspended"].includes(status);
+  return ["Running", "Active", "Finishing", "Wrapping up", "Stopping"].includes(status);
 }
 
 function dedupeSnapshots(snapshots: HistorySnapshot[]): HistorySnapshot[] {
-  const byDay = new Map<string, HistorySnapshot>();
+  const byTime = new Map<string, HistorySnapshot>();
   for (const snapshot of snapshots) {
-    const key = snapshot.capturedAt.slice(0, 10);
-    const existing = byDay.get(key);
-    if (!existing || snapshot.capturedAt > existing.capturedAt) byDay.set(key, snapshot);
+    byTime.set(snapshot.capturedAt, snapshot);
   }
-  return [...byDay.values()].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
+  return [...byTime.values()].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
 }
 
 function dedupeCompletions(events: ContributionHistory["completions"]): ContributionHistory["completions"] {
