@@ -1,1 +1,226 @@
-
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOINC Status · Anirudh Vemula</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#191c21;--muted:#626971;--line:#e4e5e5;--accent:#fa5123}
+body{margin:0;background:#f8f9f9;color:var(--ink);font:14px/1.45 "Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1040px;margin:auto;padding:32px 32px 24px}
+header,footer,.flex,.label,.name,.bar,.status{display:flex;align-items:center;gap:10px}
+header,footer,.spread{justify-content:space-between}
+header{margin-bottom:30px}
+h1,h2,p{margin:0}h1{font-size:21px;letter-spacing:-.8px}h1 span{font-weight:400;color:var(--muted)}h2{font-size:21px;letter-spacing:-.6px}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.logo{width:36px;height:36px;color:var(--accent)}
+button,a{color:inherit;font:inherit;cursor:pointer}button{border:1px solid #dadcde;background:white;border-radius:10px;padding:10px;display:grid;place-items:center}
+button:hover{background:#fff3ec;color:#cf4216}button:disabled svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.status{font-size:13px;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#state{font-weight:600;display:flex;align-items:center;gap:7px}
+#state:before{content:"";width:7px;height:7px;background:#cd8416;border-radius:50%;box-shadow:0 0 0 4px #fdf0db}
+#state.live:before{background:#11a573;box-shadow:0 0 0 4px #dbf5e9}
+time,footer,.label,.titles,.small{color:var(--muted)}
+.panel{background:white;border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:0 3px 6px #12253603}
+.hero{position:relative;padding:38px 34px 40px;background:linear-gradient(106deg,#fff 36%,#fff7ef)}
+canvas{position:absolute;right:0;top:0;width:63%;height:100%;mask-image:linear-gradient(90deg,transparent,#000 27%)}
+.copy{position:relative;width:max-content}
+.eyebrow,.titles{font-size:11px;font-weight:600;letter-spacing:1.25px;text-transform:uppercase}
+.eyebrow{color:#ac411b;display:flex;align-items:center;gap:8px}
+#credit{font-size:clamp(46px,6.5vw,76px);font-weight:600;line-height:1.18;letter-spacing:-.065em;margin:6px 0}
+.small{font-size:14px}
+.metrics{display:grid;grid-template-columns:1.15fr 1fr 1fr;border-top:1px solid var(--line);padding:24px 0}
+.metric{padding:0 34px}.metric+.metric{border-left:1px solid var(--line)}
+.label{font-weight:500;gap:7px;font-size:14px}
+.value{font-size:31px;font-weight:600;letter-spacing:-1px;margin-top:5px}
+.value small{font-size:16px;font-weight:400;letter-spacing:0;color:var(--muted)}
+.track{height:6px;flex:1;border-radius:5px;background:#edf0f1;overflow:hidden}
+.fill{display:block;width:0;height:100%;background:var(--color,var(--accent));border-radius:inherit;transition:width .65s}
+.metric .track{margin-top:9px;height:5px}
+.section{margin:33px 0 15px}
+.count{background:#e9ebed;color:#545b61;padding:2px 8px;border-radius:7px;font-size:13px;font-weight:600}
+select{font:inherit;font-size:13px;border:1px solid #dedfe0;border-radius:9px;background:white;padding:9px;color:#373b40}
+.row{display:grid;grid-template-columns:33% 15% 12% 22% 18%;align-items:center;padding:19px 26px}
+.row+.row{border-top:1px solid #ebeded}
+.titles{font-size:10.5px;padding-block:15px;background:#fcfcfc;letter-spacing:1px}
+.row>:last-child{text-align:right}
+.name{font-weight:600;overflow-wrap:anywhere;letter-spacing:-.2px;font-size:15px;gap:13px}
+.icon{display:grid;place-items:center;border-radius:11px;width:38px;height:38px;flex:none;color:var(--color);background:color-mix(in srgb,var(--color) 10%,white)}
+.icon svg{width:23px;height:23px}
+.running{display:flex;align-items:center;gap:7px}.running:before{content:"";width:6px;height:6px;border-radius:50%;background:#14aa76}
+.idle{color:var(--muted)}.idle:before{background:#bbc0c4}
+.bar span{min-width:48px;text-align:right;font-size:13px}
+footer{font-size:12px;margin:20px 2px}a{text-decoration:none}a:hover{text-decoration:underline}footer .flex{gap:5px}
+.mobile{display:none}
+@media(max-width:800px){
+main{padding:22px 16px}.row{padding:17px 16px;grid-template-columns:33% 13% 10% 24% 20%}.metric{padding:0 20px}.name{gap:8px;font-size:14px}
+}
+@media(max-width:680px){
+header{margin-bottom:20px;gap:6px}h1{font-size:18px}.logo{width:28px;height:28px}.flex{gap:6px}
+.status{display:grid;gap:1px;text-align:right;font-size:11px}#state{justify-content:flex-end;font-size:12px}
+.hero{padding:24px 19px 74px}canvas{width:100%;height:105px;top:auto;bottom:0;mask-image:linear-gradient(110deg,transparent 10%,#000 68%)}
+.metrics{padding:18px 0;grid-template-columns:1.2fr 1fr 1fr}.metric{padding:0 12px}.value{font-size:23px}.value small{font-size:12px}.label{font-size:12px;gap:3px}.label svg{display:none}
+.section{margin:23px 0 12px}.titles{display:none}.row{grid-template-columns:1fr auto;gap:12px;padding:18px}
+.name{font-size:15px}.icon{width:32px;height:32px}.running{justify-self:end}.mobile{display:inline;font-size:12px;color:var(--muted)}
+.bar{grid-column:1/-1;grid-row:2}.row>:last-child,.tasks{font-size:13px}footer{flex-wrap:wrap;font-size:11px}
+}
+@media(max-width:380px){h1 span{display:none}.metric{padding:0 8px}.row{padding:14px 10px}.name{font-size:13px}.value{font-size:20px}#credit{font-size:40px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="flex"><svg class="logo" viewBox="0 0 36 36" stroke-width="2.4"><ellipse cx="18" cy="18" rx="17" ry="7" transform="rotate(-42 18 18)"/><ellipse cx="18" cy="18" rx="17" ry="7" transform="rotate(42 18 18)"/><circle cx="18" cy="18" r="2" fill="currentColor"/></svg><h1>BOINC <span>Status</span></h1></div>
+<div class="flex"><div class="status" role="status"><span id="state">Checking</span><time id="age"></time></div>
+<button id="refresh" title="Refresh now" aria-label="Refresh now"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg></button></div>
+</header>
+<section class="panel" aria-label="Host overview">
+<div class="hero"><canvas aria-hidden="true"></canvas>
+<div class="copy"><div class="eyebrow">Total host credit</div><div id="credit"></div><p class="small">Anirudh Vemula</p></div></div>
+<div class="metrics">
+<div class="metric"><div class="label"><svg viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>Active tasks</div><div class="value" id="active"></div><div class="track"><i class="fill" id="activeFill"></i></div></div>
+<div class="metric"><div class="label"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>CPU usage</div><div class="value" id="cpu"></div><div class="track"><i class="fill" id="cpuFill"></i></div></div>
+<div class="metric"><div class="label"><svg viewBox="0 0 24 24"><path d="M2 4v16m0-14h20v11H2m5 0v2h9v-2"/><circle cx="8" cy="11.5" r="3"/><path d="M15 10h4m-4 3h4"/></svg>GPU usage</div><div class="value" id="gpu"></div><div class="track"><i class="fill" id="gpuFill"></i></div></div>
+</div></section>
+<div class="flex spread section"><div class="flex"><h2>Projects</h2><span class="count" id="count"></span></div>
+<select id="sort" aria-label="Sort projects"><option value="activeTaskCount">Most active</option><option value="hostCredit">Most credit</option><option value="taskCount">Most tasks</option><option value="name">Name A–Z</option></select></div>
+<section class="panel" aria-label="Project statistics">
+<div class="row titles"><span>Project</span><span>Active</span><span>Tasks</span><span>Avg. progress</span><span>Host credit</span></div>
+<div id="list"></div></section>
+<footer><span id="note"></span><a href="https://gist.github.com/anirudhvemula/f68d8fe0291274f2f7cd3babbfffcb1c" target="_blank" rel="noopener">View Gist ↗</a></footer>
+</main>
+<script>
+const seed={
+  "activeTaskCount": 10,
+  "capturedAt": "2026-12-15T13:15:18Z",
+  "cpuUsagePercent": 25.997817993164062,
+  "gpuUsagePercent": 24.0,
+  "hostCredit": 40084923.223792,
+  "projects": [
+    {
+      "activeTaskCount": 1,
+      "hostCredit": 37003716.0,
+      "meanProgressPercent": 69.41665,
+      "name": "Einstein@Home",
+      "taskCount": 86
+    },
+    {
+      "activeTaskCount": 0,
+      "hostCredit": 70452.282779,
+      "meanProgressPercent": null,
+      "name": "Milkyway@home",
+      "taskCount": 10
+    },
+    {
+      "activeTaskCount": 0,
+      "hostCredit": 2839038.0,
+      "meanProgressPercent": null,
+      "name": "NFS@Home",
+      "taskCount": 0
+    },
+    {
+      "activeTaskCount": 9,
+      "hostCredit": 171716.941013,
+      "meanProgressPercent": 67.27596363636364,
+      "name": "World Community Grid",
+      "taskCount": 332
+    }
+  ],
+  "schemaVersion": 1,
+  "taskCount": 428
+};
+const $=id=>document.getElementById(id), num=n=>Number.isFinite(n)?Math.round(n).toLocaleString('en-US'):'—';
+const pct=n=>Number.isFinite(n)?Math.min(100,Math.max(0,n)):0;
+const icons=[
+[/world community/i,'#147f72','<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 7h14M5 17h14"/>'],
+[/einstein/i,'#7356d9','<ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(45 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-45 12 12)"/><circle cx="12" cy="12" r="1"/>'],
+[/milkyway/i,'#3476ce','<path d="M3 16C-1 6 16 -1 18 9s-12 10-8 2M21 8c4 10-13 17-15 7S18 5 14 13"/>'],
+[/nfs/i,'#ce671b','<path d="M18 5H6l7 7-7 7h12"/>'],
+[/.*/,'#586479','<path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10"/>']];
+let data=seed,mode='checking';
+function projects(){
+ const k=$('sort').value;
+ const rows=[...data.projects].sort((a,b)=>(k==='name'?0:b[k]-a[k])||a.name.localeCompare(b.name));
+ $('count').textContent=rows.length;
+ $('list').replaceChildren();
+ for(const p of rows){
+ const [,color,shape]=icons.find(([re])=>re.test(p.name));
+ const row=document.createElement('div');
+ row.className='row';row.style.setProperty('--color',color);
+ const avg=p.meanProgressPercent;
+ row.innerHTML='<div class="name"><div class="icon"><svg viewBox="0 0 24 24">'+shape+'</svg></div></div>'+
+ '<div class="running '+(p.activeTaskCount?'':'idle')+'">'+num(p.activeTaskCount)+'<span class="mobile">active</span></div>'+
+ '<div class="tasks">'+num(p.taskCount)+' <span class="mobile">tasks</span></div>'+
+ '<div class="bar" title="Average progress of active tasks"><div class="track"><i class="fill" style="width:'+pct(avg)+'%"></i></div><span>'+(Number.isFinite(avg)?pct(avg).toFixed(1)+'%':'—')+'</span></div>'+
+ '<div>'+num(p.hostCredit)+' <span class="mobile">credits</span></div>';
+ row.firstChild.append(document.createTextNode(p.name));$('list').append(row);
+ }
+ if(!rows.length)$('list').innerHTML='<p style="padding:24px">No projects reported.</p>';
+}
+function render(){
+ $('credit').textContent=num(data.hostCredit);
+ $('active').innerHTML=num(data.activeTaskCount)+' <small>/ '+num(data.taskCount)+'</small>';
+ $('activeFill').style.width=pct(data.activeTaskCount/data.taskCount*100)+'%';
+ for(const id of ['cpu','gpu']){
+ const n=data[id+'UsagePercent'];
+ $(id).textContent=Number.isFinite(n)?num(pct(n))+'%':'—';
+ $(id+'Fill').style.width=pct(n)+'%';
+ }
+ projects();
+}
+function statusText(){
+ const date=new Date(data.capturedAt),m=Math.floor((Date.now()-date)/60000);
+ const fresh=mode==='ok'&&m>=-1&&m<15;
+ $('state').className=fresh?'live':'';
+ $('state').textContent=mode==='checking'?'Checking':mode==='error'?'Saved snapshot':fresh?'Live':m<0?'Check clock':'Stale';
+ $('age').dateTime=data.capturedAt;
+ $('age').title=date.toLocaleString();
+ $('age').textContent=m<0||m>=1440?date.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):m<1?'Just now':m<60?m+' min ago':Math.floor(m/60)+' hr ago';
+ $('note').textContent=(mode==='error'?'Gist unavailable · ':mode==='checking'?'Saved snapshot · ':'')+date.toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' · '+(mode==='error'?'Retry':'Refresh')+' every 2 min';
+}
+async function refresh(){
+ const btn=$('refresh');if(btn.disabled)return;
+ btn.disabled=true;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+ try{
+ const r=await fetch('https://api.github.com/gists/f68d8fe0291274f2f7cd3babbfffcb1c',{cache:'no-store',signal:controller.signal});
+ if(!r.ok)throw Error(r.status);
+ const d=JSON.parse((await r.json()).files['boinc-status.json'].content);
+ if(!Number.isFinite(Date.parse(d.capturedAt))||![d.taskCount,d.activeTaskCount,d.hostCredit].every(Number.isFinite)||!Array.isArray(d.projects)||!d.projects.every(p=>typeof p?.name==='string'&&[p.activeTaskCount,p.taskCount,p.hostCredit].every(Number.isFinite)))throw Error('Invalid status');
+ data=d;mode='ok';render();
+ }catch{mode='error'}
+ finally{clearTimeout(timer);btn.disabled=false;statusText()}
+}
+$('sort').onchange=projects;$('refresh').onclick=refresh;
+render();statusText();refresh();
+setInterval(statusText,15000);
+setInterval(()=>{if(!document.hidden)refresh()},120000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+// Decorative particle surface. No historical data is inferred.
+const c=document.querySelector('canvas'),ctx=c.getContext('2d'),reduce=matchMedia('(prefers-reduced-motion: reduce)');
+function draw(t){
+ const w=c.clientWidth,h=c.clientHeight,s=Math.min(devicePixelRatio,2);
+ if(c.width!==Math.round(w*s)||c.height!==Math.round(h*s)){c.width=Math.round(w*s);c.height=Math.round(h*s)}
+ ctx.setTransform(s,0,0,s,0,0);ctx.clearRect(0,0,w,h);
+ for(let j=0;j<36;j++){
+ const z=j/35;
+ ctx.fillStyle='rgba(249,'+Math.round(68+65*(1-z))+',22,'+(.27+.68*z)+')';
+ ctx.beginPath();
+ for(let i=0;i<=112;i++){
+ const u=i/112,x=w*u;
+ const y=h*(.5+.4*(z-.5)+.21*Math.sin(7*u-3.7*z+1.5+.36*Math.sin(t))+.105*Math.cos(11*u+3*z+.55*Math.sin(t+1)));
+ const r=(.62+.86*z)*Math.min(1,w/485);
+ ctx.moveTo(x+r,y);ctx.arc(x,y,r,0,Math.PI*2);
+ }
+ ctx.fill();
+ }
+}
+let last=-100;
+function frame(t){if(t-last>65){draw(t/2400);last=t}if(!reduce.matches)requestAnimationFrame(frame)}
+reduce.onchange=()=>{if(!reduce.matches)requestAnimationFrame(frame)};
+new ResizeObserver(()=>draw(0)).observe(c);requestAnimationFrame(frame);
+</script>
+</body></html>
