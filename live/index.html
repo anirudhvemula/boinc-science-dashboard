@@ -9,8 +9,8 @@
 :root{--ink:#191c21;--muted:#626971;--line:#e4e5e5;--accent:#fa5123}
 body{margin:0;background:#f8f9f9;color:var(--ink);font:14px/1.45 "Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:1040px;margin:auto;padding:32px 32px 24px}
-header,footer,.flex,.label,.name,.bar,.status{display:flex;align-items:center;gap:10px}
-header,footer,.spread{justify-content:space-between}
+header,.flex,.label,.name,.bar,.status{display:flex;align-items:center;gap:10px}
+header,.spread{justify-content:space-between}
 header{margin-bottom:30px}
 h1,h2,p{margin:0}h1{font-size:21px;letter-spacing:-.8px}h1 span{font-weight:400;color:var(--muted)}h2{font-size:21px;letter-spacing:-.6px}
 svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -22,7 +22,7 @@ button:hover{background:#fff3ec;color:#cf4216}button:disabled svg{animation:spin
 #state{font-weight:600;display:flex;align-items:center;gap:7px}
 #state:before{content:"";width:7px;height:7px;background:#cd8416;border-radius:50%;box-shadow:0 0 0 4px #fdf0db}
 #state.live:before{background:#11a573;box-shadow:0 0 0 4px #dbf5e9}
-time,footer,.label,.titles,.small{color:var(--muted)}
+time,.label,.titles,.small{color:var(--muted)}
 .panel{background:white;border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:0 3px 6px #12253603}
 .hero{position:relative;padding:38px 34px 40px;background:linear-gradient(106deg,#fff 36%,#fff7ef)}
 canvas{position:absolute;right:0;top:0;width:63%;height:100%;mask-image:linear-gradient(90deg,transparent,#000 27%)}
@@ -52,7 +52,6 @@ select{font:inherit;font-size:13px;border:1px solid #dedfe0;border-radius:9px;ba
 .running{display:flex;align-items:center;gap:7px}.running:before{content:"";width:6px;height:6px;border-radius:50%;background:#14aa76}
 .idle{color:var(--muted)}.idle:before{background:#bbc0c4}
 .bar span{min-width:48px;text-align:right;font-size:13px}
-footer{font-size:12px;margin:20px 2px}a{text-decoration:none}a:hover{text-decoration:underline}footer .flex{gap:5px}
 .mobile{display:none}
 @media(max-width:800px){
 main{padding:22px 16px}.row{padding:17px 16px;grid-template-columns:33% 13% 10% 24% 20%}.metric{padding:0 20px}.name{gap:8px;font-size:14px}
@@ -64,7 +63,7 @@ header{margin-bottom:20px;gap:6px}h1{font-size:18px}.logo{width:28px;height:28px
 .metrics{padding:18px 0;grid-template-columns:1.2fr 1fr 1fr}.metric{padding:0 12px}.value{font-size:23px}.value small{font-size:12px}.label{font-size:12px;gap:3px}.label svg{display:none}
 .section{margin:23px 0 12px}.titles{display:none}.row{grid-template-columns:1fr auto;gap:12px;padding:18px}
 .name{font-size:15px}.icon{width:32px;height:32px}.running{justify-self:end}.mobile{display:inline;font-size:12px;color:var(--muted)}
-.bar{grid-column:1/-1;grid-row:2}.row>:last-child,.tasks{font-size:13px}footer{flex-wrap:wrap;font-size:11px}
+.bar{grid-column:1/-1;grid-row:2}.row>:last-child,.tasks{font-size:13px}
 }
 @media(max-width:380px){h1 span{display:none}.metric{padding:0 8px}.row{padding:14px 10px}.name{font-size:13px}.value{font-size:20px}#credit{font-size:40px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -90,9 +89,6 @@ header{margin-bottom:20px;gap:6px}h1{font-size:18px}.logo{width:28px;height:28px
 <section class="panel" aria-label="Project statistics">
 <div class="row titles"><span>Project</span><span>Active</span><span>Tasks</span><span>Avg. progress</span><span>Host credit</span></div>
 <div id="list"></div></section>
-<!--
-<footer><span id="note"></span><a href="https://gist.github.com/anirudhvemula/f68d8fe0291274f2f7cd3babbfffcb1c" target="_blank" rel="noopener">View Gist ↗</a></footer>
--->
 </main>
 <script>
 const seed={
@@ -181,7 +177,6 @@ function statusText(){
  $('age').dateTime=data.capturedAt;
  $('age').title=date.toLocaleString();
  $('age').textContent=m<0||m>=1440?date.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):m<1?'Just now':m<60?m+' min ago':Math.floor(m/60)+' hr ago';
- $('note').textContent=(mode==='error'?'Gist unavailable · ':mode==='checking'?'Saved snapshot · ':'')+date.toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' · '+(mode==='error'?'Retry':'Refresh')+' every 5 min';
 }
 async function refresh(){
  const btn=$('refresh');if(btn.disabled)return;
