@@ -1,5 +1,8 @@
 # BOINC Science Dashboard
 
+<img width="1920" height="1080" alt="Screenshot 2026-12-14 214137" src="https://github.com/user-attachments/assets/4b6cde71-379c-494d-a016-123460145cc9" />
+<br><br>
+
 A Windows desktop companion for an existing [BOINC](https://boinc.berkeley.edu/) installation. It gives volunteers a clear view of local tasks, projects, progress, and contribution history. The application uses [Tauri 2](https://v2.tauri.app/) with React, TypeScript, and a Rust backend.
 
 The dashboard is read-only with respect to BOINC. It sends status requests to the local BOINC GUI RPC service and does not start, stop, suspend, or change BOINC work.
