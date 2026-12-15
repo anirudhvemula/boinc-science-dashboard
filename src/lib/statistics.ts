@@ -10,7 +10,10 @@ const maxPlottedPoints = 300;
 export function makeStatisticsSeries(history: ContributionHistory, range: "week" | "month" | "all", measure: ContributionMeasure): { series: StatisticSeries[]; dates: number[] } {
   const now = Date.now();
   const windowMs = range === "week" ? 7 * 86_400_000 : range === "month" ? 30 * 86_400_000 : Number.POSITIVE_INFINITY;
-  const start = Math.max(range === "all" ? 0 : now - windowMs, history.trackingStartedAt ? Date.parse(history.trackingStartedAt) : 0);
+  const origin = history.trackingStartedAt ? Date.parse(history.trackingStartedAt)
+    : history.completions.reduce((min, event) => Math.min(min, Date.parse(event.completedAt ?? event.observedAt)),
+        history.snapshots.length ? Date.parse(history.snapshots[0].capturedAt) : now);
+  const start = Math.max(now - windowMs, origin);
   const end = now;
   if (measure !== "units") {
     const creditField = measure === "hostCredit" ? "hostTotalCredit" : "userTotalCredit";
@@ -26,8 +29,7 @@ export function makeStatisticsSeries(history: ContributionHistory, range: "week"
     }
     const series = [...projectMap.entries()]
       .map(([key, item]) => ({ key, name: item.name, color: projectColor(key), points: downsample(item.points, maxPlottedPoints) }))
-      .sort((a, b) => (projectMap.get(b.key)?.latest ?? 0) - (projectMap.get(a.key)?.latest ?? 0))
-      .slice(0, 6);
+      .sort((a, b) => (projectMap.get(b.key)?.latest ?? 0) - (projectMap.get(a.key)?.latest ?? 0));
     return { series, dates: [start, ...series.flatMap((item) => item.points.map((point) => point.at)), end] };
   }
 
@@ -58,16 +60,16 @@ export function makeStatisticsSeries(history: ContributionHistory, range: "week"
       });
       return { key, name: item.name, color: projectColor(key), points };
     })
-    .sort((a, b) => (b.points.at(-1)?.value ?? 0) - (a.points.at(-1)?.value ?? 0))
-    .slice(0, 6);
+    .sort((a, b) => (b.points.at(-1)?.value ?? 0) - (a.points.at(-1)?.value ?? 0));
   return { series, dates };
 }
 
 export function calculateProjection(history: ContributionHistory, measure: ContributionMeasure): { value: number; days: number } | null {
-  if (history.snapshots.length < 2 || !history.trackingStartedAt) return null;
-  const ordered = [...history.snapshots].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
+  if (history.snapshots.length < 2) return null;
+  const last = history.snapshots.at(-1)!;
+  const cutoff = Date.parse(last.capturedAt) - 30 * 86_400_000;
+  const ordered = history.snapshots.filter(s => Date.parse(s.capturedAt) >= cutoff);
   const first = ordered[0];
-  const last = ordered.at(-1)!;
   const days = (Date.parse(last.capturedAt) - Date.parse(first.capturedAt)) / 86_400_000;
   if (days < 7) return null;
   if (measure === "units") {
@@ -82,12 +84,20 @@ export function calculateProjection(history: ContributionHistory, measure: Contr
     return value > 0 ? { value, days: Math.round(days) } : null;
   }
   const creditField = measure === "hostCredit" ? "hostTotalCredit" : "userTotalCredit";
-  const firstCredits = new Map(first.projects.filter((project) => project[creditField] !== null).map((project) => [project.url, project[creditField] as number]));
-  const increase = last.projects.reduce((sum, project) => {
-    const startingCredit = firstCredits.get(project.url);
-    const endingCredit = project[creditField];
-    return startingCredit === undefined || endingCredit === null ? sum : sum + endingCredit - startingCredit;
-  }, 0);
+  let increase = 0;
+  let previous = new Map<string, number>();
+  for (const snapshot of ordered) {
+    const current = new Map<string, number>();
+    for (const project of snapshot.projects) {
+      const value = project[creditField];
+      if (value === null) continue;
+      const key = JSON.stringify([snapshot.endpoint, project.url]);
+      const before = previous.get(key);
+      if (before !== undefined) increase += Math.max(0, value - before);
+      current.set(key, value);
+    }
+    previous = current;
+  }
   const value = increase * 30 / days;
   return value > 0 ? { value, days: Math.round(days) } : null;
 }

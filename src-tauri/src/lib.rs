@@ -1,7 +1,7 @@
 mod rpc;
 
 use nvml_wrapper::Nvml;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -17,6 +17,76 @@ struct MonitorTarget(Mutex<(String, Option<u16>)>);
 struct HistoryStore(Mutex<Value>);
 struct SnapshotSequence(std::sync::atomic::AtomicU64);
 struct HardwareTelemetryState(Mutex<HardwareTelemetry>);
+struct RemoteTelemetryState(Mutex<RemoteTelemetryRuntime>);
+
+#[derive(Clone, PartialEq, Eq)]
+struct RemotePushConfig {
+    destination: String,
+    endpoint: String,
+    token: String,
+    gist_id: Option<String>,
+    public_gist: bool,
+    interval: Duration,
+}
+
+struct RemoteTelemetryRuntime {
+    config: Option<RemotePushConfig>,
+    latest_snapshot: Option<RemoteTelemetryInput>,
+    next_push: Instant,
+    generation: u64,
+    in_flight: bool,
+    waiting_for_boinc: bool,
+}
+
+impl Default for RemoteTelemetryRuntime {
+    fn default() -> Self {
+        Self {
+            config: None,
+            latest_snapshot: None,
+            next_push: Instant::now(),
+            generation: 0,
+            in_flight: false,
+            waiting_for_boinc: false,
+        }
+    }
+}
+
+enum RemotePushDecision {
+    Idle,
+    WaitingForBoinc,
+    Push(RemotePushConfig, RemoteTelemetryInput),
+}
+
+impl RemoteTelemetryRuntime {
+    fn record_snapshot(&mut self, snapshot: RemoteTelemetryInput, now: Instant) {
+        self.latest_snapshot = Some(snapshot);
+        if self.waiting_for_boinc {
+            self.waiting_for_boinc = false;
+            self.next_push = now;
+        }
+    }
+
+    fn take_due_push(&mut self, now: Instant) -> RemotePushDecision {
+        if self.in_flight || now < self.next_push {
+            return RemotePushDecision::Idle;
+        }
+        let Some(config) = self.config.clone() else {
+            return RemotePushDecision::Idle;
+        };
+        let Some(snapshot) = self.latest_snapshot.clone() else {
+            self.next_push = now + Duration::from_secs(5);
+            if self.waiting_for_boinc {
+                return RemotePushDecision::Idle;
+            }
+            self.waiting_for_boinc = true;
+            return RemotePushDecision::WaitingForBoinc;
+        };
+        self.in_flight = true;
+        self.waiting_for_boinc = false;
+        self.next_push = now + config.interval;
+        RemotePushDecision::Push(config, snapshot)
+    }
+}
 
 #[derive(Debug, Default, Serialize, Clone, TS)]
 #[serde(rename_all = "camelCase")]
@@ -90,6 +160,17 @@ fn import_history(
 }
 
 #[tauri::command]
+fn export_impact_png(path: String, bytes: Vec<u8>) -> Result<(), String> {
+    if !path.to_ascii_lowercase().ends_with(".png")
+        || !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || bytes.len() > 10_000_000
+    {
+        return Err("Expected a PNG file under 10 MB.".into());
+    }
+    std::fs::write(path, bytes).map_err(|err| format!("Could not save PNG: {err}"))
+}
+
+#[tauri::command]
 fn export_history(path: String, state: tauri::State<'_, HistoryStore>) -> Result<(), String> {
     let saved = state
         .0
@@ -99,6 +180,346 @@ fn export_history(path: String, state: tauri::State<'_, HistoryStore>) -> Result
         .map_err(|error| format!("Could not encode contribution history: {error}"))?;
     std::fs::write(path, bytes)
         .map_err(|error| format!("Could not save contribution history: {error}"))
+}
+
+#[tauri::command]
+fn build_remote_snapshot(snapshot: RemoteTelemetryInput) -> Value {
+    sanitize_remote_snapshot(snapshot)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteSettings {
+    enabled: bool,
+    destination: String,
+    endpoint: String,
+    token: String,
+    gist_id: Option<String>,
+    public_gist: bool,
+    interval_minutes: u64,
+}
+
+#[tauri::command]
+fn configure_remote_telemetry(
+    settings: RemoteSettings,
+    state: tauri::State<'_, RemoteTelemetryState>,
+) -> Result<u64, String> {
+    let mut runtime = state
+        .0
+        .lock()
+        .map_err(|_| "Could not update remote telemetry settings.".to_owned())?;
+    apply_remote_settings(&mut runtime, settings)
+}
+
+fn apply_remote_settings(
+    runtime: &mut RemoteTelemetryRuntime,
+    settings: RemoteSettings,
+) -> Result<u64, String> {
+    let RemoteSettings {
+        enabled,
+        destination,
+        endpoint,
+        token,
+        gist_id,
+        public_gist,
+        interval_minutes,
+    } = settings;
+    let gist_id = gist_id.filter(|id| !id.trim().is_empty());
+    let config = if enabled {
+        if token.trim().is_empty() {
+            return Err("Enter a token before enabling remote telemetry.".to_owned());
+        }
+        if interval_minutes != 5 && interval_minutes != 10 {
+            return Err("Remote telemetry can update every 5 or 10 minutes.".to_owned());
+        }
+        match destination.as_str() {
+            "github-gist" => {
+                if let Some(id) = gist_id.as_deref() {
+                    validate_gist_id(id)?;
+                }
+            }
+            "https" => {
+                validate_https_endpoint(&endpoint)?;
+            }
+            _ => return Err("Choose GitHub Gist or an HTTPS endpoint.".to_owned()),
+        }
+        Some(RemotePushConfig {
+            destination,
+            endpoint: endpoint.trim().to_owned(),
+            token: token.trim().to_owned(),
+            gist_id: gist_id
+                .map(|id| id.trim().to_owned())
+                .filter(|id| !id.is_empty()),
+            public_gist,
+            interval: Duration::from_secs(interval_minutes * 60),
+        })
+    } else {
+        None
+    };
+    if runtime.config != config {
+        runtime.generation = runtime.generation.wrapping_add(1);
+        runtime.next_push = Instant::now();
+        runtime.waiting_for_boinc = false;
+    }
+    runtime.config = config;
+    Ok(runtime.generation)
+}
+
+fn sanitize_remote_snapshot(snapshot: RemoteTelemetryInput) -> Value {
+    let projects = snapshot
+        .projects
+        .iter()
+        .map(|project| {
+            let tasks = snapshot
+                .tasks
+                .iter()
+                .filter(|task| task.project_url.as_str() == project.url.as_str())
+                .collect::<Vec<_>>();
+            let active_task_count = tasks.iter().filter(|task| task.is_active()).count();
+            let progress_values = tasks
+                .iter()
+                .filter_map(|task| task.progress)
+                .filter(|value| value.is_finite())
+                .collect::<Vec<_>>();
+            let mean_progress_percent = if progress_values.is_empty() {
+                None
+            } else {
+                Some(
+                    (progress_values.iter().sum::<f64>() / progress_values.len() as f64 * 100.0)
+                        .clamp(0.0, 100.0),
+                )
+            };
+            json!({
+                "name": project.name,
+                "taskCount": tasks.len(),
+                "activeTaskCount": active_task_count,
+                "meanProgressPercent": mean_progress_percent,
+                "hostCredit": project.host_total_credit,
+            })
+        })
+        .collect::<Vec<_>>();
+    let credit_values = snapshot
+        .projects
+        .iter()
+        .filter_map(|project| project.host_total_credit)
+        .filter(|value| value.is_finite())
+        .collect::<Vec<_>>();
+    let host_credit = if credit_values.is_empty() {
+        None
+    } else {
+        Some(credit_values.iter().copied().sum::<f64>())
+    };
+    json!({
+        "schemaVersion": 1,
+        "capturedAt": current_iso8601(),
+        "projects": projects,
+        "taskCount": snapshot.tasks.len(),
+        "activeTaskCount": snapshot.tasks.iter().filter(|task| task.is_active()).count(),
+        "hostCredit": host_credit,
+        "cpuUsagePercent": snapshot.hardware_telemetry.cpu_usage_percent,
+        "gpuUsagePercent": snapshot.hardware_telemetry.nvidia_gpu_usage_percent,
+    })
+}
+
+async fn push_remote_snapshot_inner(
+    snapshot: RemoteTelemetryInput,
+    endpoint: String,
+    token: String,
+) -> Result<(), String> {
+    let endpoint = validate_https_endpoint(&endpoint)?;
+    if token.trim().is_empty() {
+        return Err("Enter a bearer token before sending remote telemetry.".to_owned());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "Could not prepare the remote telemetry connection.".to_owned())?;
+    let response = client
+        .post(endpoint)
+        .bearer_auth(token.trim())
+        .json(&sanitize_remote_snapshot(snapshot))
+        .send()
+        .await
+        .map_err(|_| "Could not send the remote telemetry snapshot.".to_owned())?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "The remote endpoint returned HTTP {}.",
+            response.status().as_u16()
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GistPushResult {
+    gist_id: String,
+    html_url: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GistResponse {
+    id: String,
+    html_url: String,
+}
+
+async fn push_gist_snapshot_inner(
+    snapshot: RemoteTelemetryInput,
+    token: String,
+    gist_id: Option<String>,
+    public_gist: bool,
+) -> Result<GistPushResult, String> {
+    if token.trim().is_empty() {
+        return Err("Enter a GitHub token before sending remote telemetry.".to_owned());
+    }
+    if let Some(id) = gist_id.as_deref() {
+        validate_gist_id(id)?;
+    }
+
+    let payload = build_gist_payload(snapshot, gist_id.is_none().then_some(public_gist))?;
+    let url = if let Some(id) = gist_id.as_deref() {
+        format!("https://api.github.com/gists/{}", id.trim())
+    } else {
+        "https://api.github.com/gists".to_owned()
+    };
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("BOINC-Science-Dashboard")
+        .build()
+        .map_err(|_| "Could not prepare the GitHub Gist connection.".to_owned())?;
+    let request = if gist_id.is_some() {
+        client.patch(url)
+    } else {
+        client.post(url)
+    };
+    let response = request
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2026-03-10")
+        .bearer_auth(token.trim())
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|_| "Could not send the status snapshot to GitHub.".to_owned())?;
+    if !response.status().is_success() {
+        return Err(match response.status().as_u16() {
+            401 | 403 => {
+                "GitHub rejected the token. Check that it has Gists: write permission.".to_owned()
+            }
+            404 => "GitHub could not find this Gist, or the token does not have access to it."
+                .to_owned(),
+            status => format!("GitHub returned HTTP {status} while updating the Gist."),
+        });
+    }
+    let result = response.json::<GistResponse>().await.map_err(|_| {
+        "GitHub accepted the request but returned an unreadable Gist response.".to_owned()
+    })?;
+    Ok(GistPushResult {
+        gist_id: result.id,
+        html_url: result.html_url,
+    })
+}
+
+fn build_gist_payload(
+    snapshot: RemoteTelemetryInput,
+    visibility: Option<bool>,
+) -> Result<Value, String> {
+    let content = serde_json::to_string_pretty(&sanitize_remote_snapshot(snapshot))
+        .map_err(|_| "Could not encode the sanitized status snapshot.".to_owned())?;
+    let mut payload = json!({
+        "description": "BOINC Science Dashboard status snapshot",
+        "files": { "boinc-status.json": { "content": content } }
+    });
+    if let Some(public) = visibility {
+        payload["public"] = json!(public);
+    }
+    Ok(payload)
+}
+
+fn validate_gist_id(value: &str) -> Result<(), String> {
+    let id = value.trim();
+    if id.len() < 20 || id.len() > 64 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(
+            "Enter a valid GitHub Gist ID, or leave it blank to create a new Gist.".to_owned(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_https_endpoint(value: &str) -> Result<reqwest::Url, String> {
+    let endpoint = reqwest::Url::parse(value.trim())
+        .map_err(|_| "Enter a valid HTTPS ingest endpoint.".to_owned())?;
+    if endpoint.scheme() != "https"
+        || endpoint.username() != ""
+        || endpoint.password().is_some()
+        || endpoint.query().is_some()
+        || endpoint.fragment().is_some()
+    {
+        return Err("The ingest endpoint must use HTTPS and keep credentials, query parameters, and fragments out of the URL.".to_owned());
+    }
+    Ok(endpoint)
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct RemoteTelemetryInput {
+    projects: Vec<RemoteProjectInput>,
+    tasks: Vec<RemoteTaskInput>,
+    hardware_telemetry: RemoteHardwareInput,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct RemoteProjectInput {
+    name: String,
+    url: String,
+    host_total_credit: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct RemoteTaskInput {
+    project_url: String,
+    status: rpc::TaskStatus,
+    progress: Option<f64>,
+}
+
+impl RemoteTaskInput {
+    fn is_active(&self) -> bool {
+        self.status.is_active()
+    }
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct RemoteHardwareInput {
+    cpu_usage_percent: Option<f32>,
+    nvidia_gpu_usage_percent: Option<f32>,
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn set_display_power(window: tauri::WebviewWindow, awake: bool) -> Result<(), String> {
+    #[link(name = "user32")]
+    extern "system" {
+        fn PostMessageW(hwnd: *mut std::ffi::c_void, msg: u32, wp: usize, lp: isize) -> i32;
+    }
+    // One WM_SYSCOMMAND / SC_MONITORPOWER request. Broadcasting synchronously
+    // can block the UI and replay power-off after the first wake input.
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+    let sent = unsafe { PostMessageW(hwnd.0, 0x0112, 0xF170, if awake { -1 } else { 2 }) };
+    if sent == 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn set_display_power(awake: bool) -> Result<(), String> {
+    let _ = awake;
+    Err("Display power control is available on Windows only.".to_owned())
 }
 
 #[tauri::command]
@@ -148,6 +569,9 @@ fn set_close_to_tray(
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_dashboard(app);
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
@@ -155,9 +579,6 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_dashboard(app);
-        }))
         .setup(|app| {
             use tauri::{
                 menu::{Menu, MenuItem},
@@ -184,6 +605,9 @@ pub fn run() {
             app.manage(SnapshotSequence(std::sync::atomic::AtomicU64::new(0)));
             app.manage(HardwareTelemetryState(Mutex::new(
                 HardwareTelemetry::default(),
+            )));
+            app.manage(RemoteTelemetryState(Mutex::new(
+                RemoteTelemetryRuntime::default(),
             )));
 
             let show =
@@ -242,7 +666,11 @@ pub fn run() {
             use tauri::{Emitter, Manager};
 
             let should_hide = match event {
-                tauri::WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => true,
+                tauri::WindowEvent::Resized(_) => {
+                    let minimized = window.is_minimized().unwrap_or(false);
+                    let _ = window.app_handle().emit("app-window-visibility", !minimized && window.is_visible().unwrap_or(false));
+                    false
+                }
                 tauri::WindowEvent::CloseRequested { api, .. }
                     if window
                         .app_handle()
@@ -266,6 +694,10 @@ pub fn run() {
             get_history,
             import_history,
             export_history,
+            export_impact_png,
+            build_remote_snapshot,
+            configure_remote_telemetry,
+            set_display_power,
             set_monitor_target,
             get_close_to_tray,
             set_close_to_tray
@@ -283,13 +715,13 @@ fn merge_history(current: &Value, imported: &Value) -> Value {
     if !merged.is_object() {
         merged = empty_history();
     }
-    let current_started = merged["trackingStartedAt"].as_str();
-    let imported_started = imported["trackingStartedAt"].as_str();
-    merged["trackingStartedAt"] = match (current_started, imported_started) {
-        (Some(left), Some(right)) => json!(left.min(right)),
-        (Some(value), None) | (None, Some(value)) => json!(value),
-        (None, None) => Value::Null,
-    };
+    let earliest = [&merged, imported]
+        .into_iter()
+        .filter_map(|data| data["trackingStartedAt"].as_str())
+        .filter_map(|stamp| Some((timestamp_nanos(stamp)?, stamp)))
+        .min()
+        .map(|(_, stamp)| stamp.to_owned());
+    merged["trackingStartedAt"] = json!(earliest);
 
     let mut snapshots = std::collections::BTreeMap::<String, Value>::new();
     for item in merged["snapshots"].as_array().into_iter().flatten() {
@@ -304,7 +736,9 @@ fn merge_history(current: &Value, imported: &Value) -> Value {
                 .or_insert_with(|| item.clone());
         }
     }
-    merged["snapshots"] = json!(snapshots.into_values().collect::<Vec<_>>());
+    let mut records = snapshots.into_values().collect::<Vec<_>>();
+    records.sort_by_key(|record| record["capturedAt"].as_str().and_then(timestamp_nanos));
+    merged["snapshots"] = Value::Array(records);
 
     let mut completions = std::collections::BTreeMap::<String, Value>::new();
     for item in merged["completions"].as_array().into_iter().flatten() {
@@ -319,7 +753,13 @@ fn merge_history(current: &Value, imported: &Value) -> Value {
                 .or_insert_with(|| item.clone());
         }
     }
-    merged["completions"] = json!(completions.into_values().collect::<Vec<_>>());
+    let mut events = completions.into_values().collect::<Vec<_>>();
+    events.sort_by_key(|event| {
+        event["observedAt"]
+            .as_str()
+            .map(|at| (timestamp_nanos(at), at.to_owned()))
+    });
+    merged["completions"] = Value::Array(events);
 
     let mut task_states = serde_json::Map::new();
     if let Some(states) = imported["taskStates"].as_object() {
@@ -344,12 +784,31 @@ fn merge_history(current: &Value, imported: &Value) -> Value {
 fn read_saved_history(app: &tauri::AppHandle) -> Value {
     use tauri::Manager;
 
-    app.path()
-        .app_data_dir()
-        .ok()
-        .and_then(|directory| std::fs::read(directory.join("history.json")).ok())
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_else(empty_history)
+    let Ok(dir) = app.path().app_data_dir() else {
+        return empty_history();
+    };
+    let path = dir.join("history.json");
+    let Ok(bytes) = std::fs::read(&path) else {
+        return empty_history();
+    };
+    if let Ok(history) = serde_json::from_slice::<Value>(&bytes) {
+        if history["version"] == 1
+            && history["snapshots"].is_array()
+            && history["completions"].is_array()
+        {
+            return history;
+        }
+    }
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    if let Err(error) =
+        std::fs::rename(&path, dir.join(format!("history-{timestamp}.invalid.json")))
+    {
+        eprintln!("Could not archive invalid history: {error}");
+    }
+    empty_history()
 }
 
 fn persist_history(app: &tauri::AppHandle, history: &Value) -> Result<(), String> {
@@ -363,7 +822,7 @@ fn persist_history(app: &tauri::AppHandle, history: &Value) -> Result<(), String
         .map_err(|error| format!("Could not create app data directory: {error}"))?;
     let path = directory.join("history.json");
     let temporary = directory.join("history.json.tmp");
-    let bytes = serde_json::to_vec_pretty(history)
+    let bytes = serde_json::to_vec(history)
         .map_err(|error| format!("Could not encode contribution history: {error}"))?;
     std::fs::write(&temporary, bytes)
         .map_err(|error| format!("Could not save contribution history: {error}"))?;
@@ -405,33 +864,10 @@ fn iso8601_from_epoch(timestamp: f64) -> Option<String> {
     ))
 }
 
-fn epoch_seconds_from_iso8601(value: &str) -> Option<i64> {
-    let (date, time) = value.split_once('T')?;
-    let mut date_parts = date.split('-');
-    let year = date_parts.next()?.parse::<i64>().ok()?;
-    let month = date_parts.next()?.parse::<i64>().ok()?;
-    let day = date_parts.next()?.parse::<i64>().ok()?;
-    let time = time.trim_end_matches('Z');
-    let mut time_parts = time.split(':');
-    let hour = time_parts.next()?.parse::<i64>().ok()?;
-    let minute = time_parts.next()?.parse::<i64>().ok()?;
-    let second = time_parts.next()?.split('.').next()?.parse::<i64>().ok()?;
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 59
-    {
-        return None;
-    }
-    let adjusted_year = year - i64::from(month <= 2);
-    let era = adjusted_year.div_euclid(400);
-    let year_of_era = adjusted_year - era * 400;
-    let adjusted_month = month + if month > 2 { -3 } else { 9 };
-    let day_of_year = (153 * adjusted_month + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    let days = era * 146_097 + day_of_era - 719_468;
-    Some(days * 86_400 + hour * 3_600 + minute * 60 + second)
+fn timestamp_nanos(value: &str) -> Option<i128> {
+    time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)
+        .ok()
+        .map(|stamp| stamp.unix_timestamp_nanos())
 }
 
 fn update_history(history: &mut Value, snapshot: &DashboardSnapshot, captured_at: &str) -> bool {
@@ -458,13 +894,36 @@ fn update_history(history: &mut Value, snapshot: &DashboardSnapshot, captured_at
             changed = true;
             captured_at.to_owned()
         });
-    let completion_ids = history["completions"]
-        .as_array()
-        .unwrap()
+    let tracking_start = timestamp_nanos(&tracking_started_at);
+    // Reconcile older records only when BOINC still supplies evidence of failure.
+    let failed: std::collections::HashSet<_> = snapshot
+        .tasks
         .iter()
-        .filter_map(|event| event["id"].as_str())
-        .map(str::to_owned)
-        .collect::<std::collections::HashSet<_>>();
+        .filter(|t| t.status.failed())
+        .map(|t| t.id.as_str())
+        .collect();
+    if !failed.is_empty() {
+        let events = history["completions"].as_array_mut().unwrap();
+        let before = events.len();
+        events.retain(|event| {
+            !event["taskId"]
+                .as_str()
+                .is_some_and(|id| failed.contains(id))
+        });
+        changed |= events.len() != before;
+    }
+    let completion_ids = std::cell::OnceCell::new();
+    let mut state_updates = Vec::new();
+    let events = &history["completions"];
+    let existing_ids = || {
+        events
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|event| event["id"].as_str())
+            .map(str::to_owned)
+            .collect::<std::collections::HashSet<_>>()
+    };
     let mut new_events = Vec::new();
 
     for task in &snapshot.tasks {
@@ -473,15 +932,22 @@ fn update_history(history: &mut Value, snapshot: &DashboardSnapshot, captured_at
         let completed_at = task.completed_at.and_then(iso8601_from_epoch);
         let reported_during_tracking = task.reported
             && completed_at
-                .as_ref()
-                .is_some_and(|value| value >= &tracking_started_at);
-        if (reported_during_tracking || observed_transition) && !completion_ids.contains(&task.id) {
+                .as_deref()
+                .and_then(timestamp_nanos)
+                .zip(tracking_start)
+                .is_some_and(|(end, start)| end >= start);
+        if task.completed
+            && task.status.successful()
+            && (reported_during_tracking || observed_transition)
+            && !completion_ids.get_or_init(existing_ids).contains(&task.id)
+        {
             new_events.push(json!({
                 "id": task.id,
                 "taskId": task.id,
                 "taskName": task.name,
                 "projectName": task.project_name,
                 "projectUrl": task.project_url,
+                "resourceKind": (task.resource_kind != rpc::ResourceKind::Unknown).then_some(task.resource_kind),
                 "observedAt": captured_at,
                 "completedAt": completed_at,
             }));
@@ -490,7 +956,12 @@ fn update_history(history: &mut Value, snapshot: &DashboardSnapshot, captured_at
         if previous != Some(task.completed) {
             changed = true;
         }
-        history["taskStates"][task.id.as_str()] = json!(task.completed);
+        if previous != Some(task.completed) {
+            state_updates.push((task.id.as_str(), task.completed));
+        }
+    }
+    for (key, completed) in state_updates {
+        history["taskStates"][key] = json!(completed);
     }
     if !new_events.is_empty() {
         history["completions"]
@@ -531,9 +1002,9 @@ fn update_history(history: &mut Value, snapshot: &DashboardSnapshot, captured_at
     });
     let hourly_due = previous_snapshot
         .and_then(|prior| prior["capturedAt"].as_str())
-        .and_then(epoch_seconds_from_iso8601)
-        .zip(epoch_seconds_from_iso8601(captured_at))
-        .is_none_or(|(previous, current)| current.saturating_sub(previous) >= 3_600);
+        .and_then(timestamp_nanos)
+        .zip(timestamp_nanos(captured_at))
+        .is_none_or(|(previous, current)| current.saturating_sub(previous) >= 3_600_000_000_000);
     if values_changed || hourly_due {
         history["snapshots"]
             .as_array_mut()
@@ -549,8 +1020,14 @@ fn update_history(history: &mut Value, snapshot: &DashboardSnapshot, captured_at
     if let Some(states) = history["taskStates"].as_object_mut() {
         if states.len() > 20_000 {
             let excess = states.len() - 20_000;
-            let oldest = states.keys().take(excess).cloned().collect::<Vec<_>>();
-            for key in oldest {
+            let live: std::collections::HashSet<_> = snapshot.tasks.iter().map(|t| &t.id).collect();
+            let inactive = states
+                .keys()
+                .filter(|id| !live.contains(id))
+                .take(excess)
+                .cloned()
+                .collect::<Vec<_>>();
+            for key in inactive {
                 states.remove(&key);
             }
         }
@@ -563,12 +1040,10 @@ fn run_background_poller(app: tauri::AppHandle) {
 
     let mut last_target: Option<(String, Option<u16>)> = None;
     let mut projects = Vec::new();
-    let mut live_tasks = Vec::new();
     let mut recent_tasks = Vec::new();
-    let mut client_status = None;
-    let mut host_info = None;
     let mut client_version = None;
-    let mut endpoint = "127.0.0.1:31416".to_owned();
+    let mut host_info = None;
+    let mut endpoint = String::new();
     let mut system = System::new().ok();
     if let Some(system) = system.as_mut() {
         system.refresh_cpu_usage();
@@ -580,6 +1055,7 @@ fn run_background_poller(app: tauri::AppHandle) {
     let mut next_live = Instant::now();
     let mut next_recent = Instant::now();
     let mut last_visible: Option<bool> = None;
+    let mut boinc_connected = false;
 
     loop {
         let target = app
@@ -589,12 +1065,10 @@ fn run_background_poller(app: tauri::AppHandle) {
             .map(|value| value.clone())
             .unwrap_or_else(|_| ("127.0.0.1".to_owned(), None));
         if last_target.as_ref() != Some(&target) {
+            boinc_connected = false;
+            clear_remote_snapshot(&app);
             projects.clear();
-            live_tasks.clear();
             recent_tasks.clear();
-            client_status = None;
-            host_info = None;
-            client_version = None;
             last_target = Some(target.clone());
             next_projects = Instant::now();
             next_live = Instant::now();
@@ -603,14 +1077,15 @@ fn run_background_poller(app: tauri::AppHandle) {
 
         let visible = app
             .get_webview_window("main")
-            .and_then(|window| window.is_visible().ok())
+            .map(|window| {
+                window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)
+            })
             .unwrap_or(true);
         if last_visible != Some(visible) {
+            next_hardware_sample = Instant::now();
             next_live = Instant::now();
             last_visible = Some(visible);
         }
-        let mut changed = false;
-        let mut poll_error = None;
 
         if Instant::now() >= next_hardware_sample {
             if system.is_none() {
@@ -620,52 +1095,60 @@ fn run_background_poller(app: tauri::AppHandle) {
             if let Ok(mut latest) = app.state::<HardwareTelemetryState>().0.lock() {
                 *latest = hardware_telemetry.clone();
             }
-            changed = true;
-            next_hardware_sample = Instant::now() + Duration::from_secs(2);
+            next_hardware_sample =
+                Instant::now() + Duration::from_secs(if visible { 2 } else { 30 });
         }
 
-        if Instant::now() >= next_projects {
-            match rpc::fetch_projects(Some(&target.0), target.1) {
-                Ok((found_endpoint, version, found_projects, found_host_info)) => {
-                    endpoint = found_endpoint;
-                    client_version = version;
-                    projects = found_projects;
-                    host_info = found_host_info;
-                    changed = true;
-                }
-                Err(error) => poll_error = Some(error),
-            }
-            next_projects = Instant::now() + Duration::from_secs(45);
-        }
-        if Instant::now() >= next_recent {
-            match rpc::fetch_recent_tasks(Some(&target.0), target.1, &projects) {
-                Ok((found_endpoint, found_tasks)) => {
-                    endpoint = found_endpoint;
-                    recent_tasks = found_tasks;
-                    changed = true;
-                }
-                Err(error) => poll_error = Some(error),
-            }
-            next_recent = Instant::now() + Duration::from_secs(20 * 60);
-        }
         if Instant::now() >= next_live {
-            match rpc::fetch_live_tasks(Some(&target.0), target.1, &projects) {
-                Ok((found_endpoint, found_tasks, status)) => {
-                    endpoint = found_endpoint;
-                    live_tasks = found_tasks;
-                    client_status = status;
-                    changed = true;
-                    poll_error = None;
+            let retry = Duration::from_secs(if visible { 3 } else { 30 });
+            // Never publish live results against an uninitialized project cache.
+            let poll = (|| {
+                if !boinc_connected || Instant::now() >= next_projects {
+                    let (found, version, data, host) =
+                        rpc::fetch_projects(Some(&target.0), target.1)?;
+                    if !boinc_connected || found != endpoint {
+                        recent_tasks.clear();
+                        next_recent = Instant::now();
+                    }
+                    endpoint = found;
+                    projects = data;
+                    client_version = version;
+                    host_info = host;
+                    next_projects = Instant::now() + Duration::from_secs(45);
                 }
-                Err(error) => poll_error = Some(error),
+                let (found, tasks, status) =
+                    rpc::fetch_live_tasks(Some(&target.0), target.1, &projects)?;
+                if found != endpoint {
+                    return Err("BOINC endpoint changed. Refreshing project data.".to_owned());
+                }
+                Ok((tasks, status))
+            })();
+            let (live_tasks, client_status) = match poll {
+                Ok(data) => data,
+                Err(error) => {
+                    boinc_connected = false;
+                    clear_remote_snapshot(&app);
+                    let _ = app.emit("dashboard-error", error);
+                    next_live = Instant::now() + retry;
+                    continue;
+                }
+            };
+            boinc_connected = true;
+            let mut warning = None;
+            if Instant::now() >= next_recent {
+                match rpc::fetch_recent_tasks(Some(&target.0), target.1, &projects) {
+                    Ok((found, tasks)) if found == endpoint => {
+                        recent_tasks = tasks;
+                        next_recent = Instant::now() + Duration::from_secs(20 * 60);
+                    }
+                    Ok(_) => {
+                        warning =
+                            Some("BOINC endpoint changed while reading recent tasks.".to_owned())
+                    }
+                    Err(error) => warning = Some(error),
+                }
             }
-            next_live = Instant::now() + Duration::from_secs(if visible { 3 } else { 30 });
-        }
-
-        if let Some(error) = poll_error {
-            let _ = app.emit("dashboard-error", error);
-        }
-        if changed {
+            next_live = Instant::now() + retry;
             let tasks = rpc::dedupe_tasks(
                 live_tasks
                     .iter()
@@ -683,10 +1166,19 @@ fn run_background_poller(app: tauri::AppHandle) {
                 host_info: host_info.clone(),
                 hardware_telemetry: hardware_telemetry.clone(),
             };
+            record_remote_snapshot(&app, &snapshot);
             let _ = app.emit("dashboard-updated", &snapshot);
 
+            if let Some(error) = warning {
+                let _ = app.emit(
+                    "dashboard-warning",
+                    format!("Could not refresh recent tasks: {error}"),
+                );
+            }
             let captured_at = current_iso8601();
-            if let Ok(mut history) = app.state::<HistoryStore>().0.lock() {
+            {
+                let store = app.state::<HistoryStore>();
+                let mut history = store.0.lock().unwrap_or_else(|e| e.into_inner());
                 if update_history(&mut history, &snapshot, &captured_at)
                     && persist_history(&app, &history).is_ok()
                 {
@@ -694,8 +1186,127 @@ fn run_background_poller(app: tauri::AppHandle) {
                 }
             }
         }
+        dispatch_due_remote_push(&app);
         thread::sleep(Duration::from_millis(400));
     }
+}
+
+fn record_remote_snapshot(app: &tauri::AppHandle, snapshot: &DashboardSnapshot) {
+    use tauri::Manager;
+
+    let projects = snapshot
+        .projects
+        .iter()
+        .map(|project| RemoteProjectInput {
+            name: project.name.clone(),
+            url: project.url.clone(),
+            host_total_credit: project.host_total_credit,
+        })
+        .collect();
+    let tasks = snapshot
+        .tasks
+        .iter()
+        .map(|task| RemoteTaskInput {
+            project_url: task.project_url.clone(),
+            status: task.status,
+            progress: task.progress,
+        })
+        .collect();
+    let remote_snapshot = RemoteTelemetryInput {
+        projects,
+        tasks,
+        hardware_telemetry: RemoteHardwareInput {
+            cpu_usage_percent: snapshot.hardware_telemetry.cpu_usage_percent,
+            nvidia_gpu_usage_percent: snapshot.hardware_telemetry.nvidia_gpu_usage_percent,
+        },
+    };
+    if let Ok(mut runtime) = app.state::<RemoteTelemetryState>().0.lock() {
+        runtime.record_snapshot(remote_snapshot, Instant::now());
+    }
+}
+
+fn clear_remote_snapshot(app: &tauri::AppHandle) {
+    use tauri::Manager;
+
+    if let Ok(mut runtime) = app.state::<RemoteTelemetryState>().0.lock() {
+        runtime.latest_snapshot = None;
+    }
+}
+
+// Drop also runs if the asynchronous request unwinds or is cancelled.
+struct PushGuard(tauri::AppHandle);
+impl Drop for PushGuard {
+    fn drop(&mut self) {
+        use tauri::Manager;
+        self.0
+            .state::<RemoteTelemetryState>()
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .in_flight = false;
+    }
+}
+
+fn dispatch_due_remote_push(app: &tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+
+    let (generation, config, snapshot) = {
+        let state = app.state::<RemoteTelemetryState>();
+        let Ok(mut runtime) = state.0.lock() else {
+            return;
+        };
+        match runtime.take_due_push(Instant::now()) {
+            RemotePushDecision::Idle => return,
+            RemotePushDecision::WaitingForBoinc => {
+                let _ = app.emit("remote-telemetry-status",
+                    json!({"ok":false,"waiting":true,"error":"Waiting for a BOINC connection.", "generation":runtime.generation}));
+                return;
+            }
+            RemotePushDecision::Push(config, snapshot) => (runtime.generation, config, snapshot),
+        }
+    };
+    let guard = PushGuard(app.clone());
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _guard = guard;
+        let destination = config.destination.clone();
+        let result = if destination == "github-gist" {
+            push_gist_snapshot_inner(
+                snapshot,
+                config.token.clone(),
+                config.gist_id.clone(),
+                config.public_gist,
+            )
+            .await
+            .map(|gist| (Some(gist.gist_id), Some(gist.html_url)))
+        } else {
+            push_remote_snapshot_inner(snapshot, config.endpoint.clone(), config.token.clone())
+                .await
+                .map(|()| (None, None))
+        };
+        let state = app.state::<RemoteTelemetryState>();
+        let Ok(mut runtime) = state.0.lock() else {
+            return;
+        };
+        if runtime.generation != generation {
+            return;
+        }
+        let Some(current) = runtime.config.as_mut() else {
+            return;
+        };
+        let event = match result {
+            Ok((gist_id, html_url)) => {
+                if current.destination == "github-gist" && current.gist_id.is_none() {
+                    current.gist_id.clone_from(&gist_id);
+                }
+                json!({"generation":generation,"ok":true,"destination":destination,"gistId":gist_id,"htmlUrl":html_url})
+            }
+            Err(error) => {
+                json!({"generation":generation,"ok":false,"destination":destination,"error":error})
+            }
+        };
+        let _ = app.emit("remote-telemetry-status", event);
+    });
 }
 
 fn current_hardware_telemetry(app: &tauri::AppHandle) -> HardwareTelemetry {
@@ -758,5 +1369,207 @@ fn show_dashboard(app: &tauri::AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
         let _ = app.emit("app-window-visibility", true);
+    }
+}
+
+#[cfg(test)]
+mod remote_telemetry_tests {
+    use super::*;
+
+    fn empty_snapshot() -> RemoteTelemetryInput {
+        RemoteTelemetryInput {
+            projects: vec![],
+            tasks: vec![],
+            hardware_telemetry: RemoteHardwareInput {
+                cpu_usage_percent: None,
+                nvidia_gpu_usage_percent: None,
+            },
+        }
+    }
+
+    #[test]
+    fn saves_png_bytes_and_rejects_other_content() {
+        let path =
+            std::env::temp_dir().join(format!("boinc-impact-test-{}.png", std::process::id()));
+        let name = path.to_string_lossy().to_string();
+        let png = include_bytes!("../icons/icon.png").to_vec();
+        assert!(export_impact_png(format!("{name}.txt"), png.clone()).is_err());
+        assert!(export_impact_png(name.clone(), vec![0, 1, 2]).is_err());
+        export_impact_png(name, png.clone()).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), png);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn history_merge_preserves_local_values_and_event_order() {
+        let local = json!({"snapshots":[{"capturedAt":"a","activeTasks":2}],"completions":[{"id":"z","observedAt":"a"}]});
+        let other = json!({"snapshots":[{"capturedAt":"a","activeTasks":0}],"completions":[{"id":"a","observedAt":"b"}]});
+        let merged = merge_history(&local, &other);
+        assert_eq!(merged["snapshots"][0]["activeTasks"], 2);
+        assert_eq!(merged["completions"][0]["id"], "z");
+    }
+
+    #[test]
+    fn invalid_replacement_preserves_active_session() {
+        let mut runtime = RemoteTelemetryRuntime::default();
+        let input = |enabled, id: &str| RemoteSettings {
+            enabled,
+            destination: "github-gist".into(),
+            endpoint: String::new(),
+            token: "test-token".into(),
+            gist_id: Some(id.into()),
+            public_gist: false,
+            interval_minutes: 5,
+        };
+        let session = apply_remote_settings(&mut runtime, input(true, " ")).unwrap();
+        assert!(
+            apply_remote_settings(&mut runtime, input(true, "https://gist.github.com/bad"))
+                .is_err()
+        );
+        assert!(runtime.config == Some(gist_config()));
+        assert_eq!(runtime.generation, session);
+        assert_ne!(
+            apply_remote_settings(&mut runtime, input(false, "")).unwrap(),
+            session
+        );
+        assert!(runtime.config.is_none());
+    }
+
+    fn gist_config() -> RemotePushConfig {
+        RemotePushConfig {
+            destination: "github-gist".to_owned(),
+            endpoint: String::new(),
+            token: "test-token".to_owned(),
+            gist_id: None,
+            public_gist: false,
+            interval: Duration::from_secs(300),
+        }
+    }
+
+    #[test]
+    fn scheduler_waits_for_boinc_and_resumes_without_duplicate_pushes() {
+        let now = Instant::now();
+        let mut runtime = RemoteTelemetryRuntime {
+            next_push: now,
+            ..Default::default()
+        };
+        assert!(matches!(
+            runtime.take_due_push(now),
+            RemotePushDecision::Idle
+        ));
+        runtime.config = Some(gist_config());
+        assert!(matches!(
+            runtime.take_due_push(now),
+            RemotePushDecision::WaitingForBoinc
+        ));
+        assert!(matches!(
+            runtime.take_due_push(now + Duration::from_secs(5)),
+            RemotePushDecision::Idle
+        ));
+
+        let reconnect = now + Duration::from_secs(6);
+        runtime.record_snapshot(empty_snapshot(), reconnect);
+        assert!(matches!(
+            runtime.take_due_push(reconnect),
+            RemotePushDecision::Push(_, _)
+        ));
+        assert!(matches!(
+            runtime.take_due_push(reconnect),
+            RemotePushDecision::Idle
+        ));
+        runtime.in_flight = false;
+        assert!(matches!(
+            runtime.take_due_push(reconnect + Duration::from_secs(299)),
+            RemotePushDecision::Idle
+        ));
+        assert!(matches!(
+            runtime.take_due_push(reconnect + Duration::from_secs(300)),
+            RemotePushDecision::Push(_, _)
+        ));
+    }
+
+    #[test]
+    fn gist_payload_creates_visibility_only_on_creation() {
+        let create = build_gist_payload(empty_snapshot(), Some(false)).unwrap();
+        assert_eq!(create["public"], false);
+        let content = create["files"]["boinc-status.json"]["content"]
+            .as_str()
+            .unwrap();
+        let snapshot: Value = serde_json::from_str(content).unwrap();
+        assert_eq!(snapshot["schemaVersion"], 1);
+        assert_eq!(snapshot["taskCount"], 0);
+        let update = build_gist_payload(empty_snapshot(), None).unwrap();
+        assert!(update.get("public").is_none());
+    }
+
+    #[test]
+    fn remote_destinations_reject_invalid_ids_and_credentials_in_urls() {
+        assert!(validate_gist_id("0123456789abcdef0123456789abcdef").is_ok());
+        assert!(validate_gist_id("../other").is_err());
+        assert!(validate_gist_id("abc").is_err());
+        assert!(validate_https_endpoint("https://example.com/api/ingest").is_ok());
+        for endpoint in [
+            "http://example.com/api/ingest",
+            "https://user:password@example.com/api/ingest",
+            "https://example.com/api/ingest?token=secret",
+            "https://example.com/api/ingest#secret",
+        ] {
+            assert!(validate_https_endpoint(endpoint).is_err(), "{endpoint}");
+        }
+    }
+
+    #[test]
+    fn remote_snapshot_contains_only_sanitized_aggregates() {
+        let snapshot = RemoteTelemetryInput {
+            projects: vec![RemoteProjectInput {
+                name: "Example Research".to_owned(),
+                url: "https://private.example/project?host=secret-host".to_owned(),
+                host_total_credit: Some(1234.5),
+            }],
+            tasks: vec![
+                RemoteTaskInput {
+                    project_url: "https://private.example/project?host=secret-host".to_owned(),
+                    status: rpc::TaskStatus::Running,
+                    progress: Some(0.5),
+                },
+                RemoteTaskInput {
+                    project_url: "https://private.example/project?host=secret-host".to_owned(),
+                    status: rpc::TaskStatus::Suspended,
+                    progress: Some(0.9),
+                },
+            ],
+            hardware_telemetry: RemoteHardwareInput {
+                cpu_usage_percent: Some(33.0),
+                nvidia_gpu_usage_percent: Some(43.0),
+            },
+        };
+
+        let sanitized = sanitize_remote_snapshot(snapshot);
+        let serialized = sanitized.to_string();
+        assert_eq!(sanitized["taskCount"], 2);
+        assert_eq!(sanitized["activeTaskCount"], 1);
+        assert_eq!(sanitized["projects"][0]["taskCount"], 2);
+        assert_eq!(sanitized["projects"][0]["activeTaskCount"], 1);
+        assert_eq!(sanitized["projects"][0]["meanProgressPercent"], 70.0);
+        assert_eq!(sanitized["projects"][0]["hostCredit"], 1234.5);
+        assert_eq!(sanitized["cpuUsagePercent"], 33.0);
+        assert_eq!(sanitized["gpuUsagePercent"], 43.0);
+        assert!(!serialized.contains("private.example"));
+        assert!(!serialized.contains("secret-host"));
+        assert!(!serialized.contains("projectUrl"));
+        assert!(!serialized.contains("status"));
+    }
+}
+
+#[test]
+fn compares_history_instants_with_fraction_and_offset() {
+    let base = timestamp_nanos("2026-01-01T00:00:00Z").unwrap();
+    assert_eq!(timestamp_nanos("2026-01-01T05:30:00+05:30"), Some(base));
+    assert_eq!(
+        timestamp_nanos("2026-01-01T00:00:00.500Z"),
+        Some(base + 500_000_000)
+    );
+    for clock in ["-1:00:00", "00:-1:00", "00:00:-1"] {
+        assert_eq!(timestamp_nanos(&format!("2026-01-01T{clock}Z")), None);
     }
 }

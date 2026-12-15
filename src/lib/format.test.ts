@@ -3,7 +3,8 @@ import { formatDuration, formatFlops, formatPercent, runModeLabel, suspendReason
 
 describe("BOINC labels and formatting", () => {
   it("explains BOINC suspend mode and its reason", () => {
-    expect(runModeLabel(2)).toBe("Suspended in BOINC Manager");
+    expect(runModeLabel(2)).toBe("Run based on preferences");
+    expect(runModeLabel(3)).toBe("Suspended in BOINC Manager");
     expect(suspendReasonLabel(4)).toBe("paused by user");
     expect(suspendReasonLabel(0)).toBe("reason 0");
   });

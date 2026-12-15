@@ -40,3 +40,22 @@ describe("statistics", () => {
     expect(calculateProjection(history, "units")).toEqual({ value: 30 / 7, days: 7 });
   });
 });
+
+it("projects only recent continuous credit changes and handles attachments and resets", () => {
+  const h = emptyHistory();
+  h.snapshots = [[0,0],[40,1000],[45,1005,200],[50,1007,205],[60,0],[65,2,900],[70,3,901]].map(([day,...values]) => ({
+    capturedAt: new Date(Date.UTC(2025,0,day+1)).toISOString(), endpoint:"local", knownTasks:0,activeTasks:0,
+    projects:values.map((value,i) => ({name:String(i),url:String(i),hostTotalCredit:value,
+      userTotalCredit:value,hostAverageCredit:null,userAverageCredit:null}))
+  }));
+  expect(calculateProjection(h,"hostCredit")).toEqual({days:30,value:16});
+  expect(makeStatisticsSeries(h,"all","hostCredit").dates[0]).toBe(Date.UTC(2025,0,1));
+});
+
+it("keeps every project in the series", () => {
+  const h = emptyHistory();
+  h.snapshots = [{capturedAt: new Date().toISOString(), endpoint:"local", knownTasks:0, activeTasks:0,
+    projects:Array.from({length:7},(_,i)=>({name:String(i),url:String(i),hostTotalCredit:1,
+      userTotalCredit:null,hostAverageCredit:null,userAverageCredit:null}))}];
+  expect(makeStatisticsSeries(h,"all","hostCredit").series).toHaveLength(7);
+});

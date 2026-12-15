@@ -10,13 +10,13 @@ The dashboard is read-only with respect to BOINC. It sends status requests to th
 - Experiment view with task status, progress, CPU/GPU classification, time estimates, deadlines, and scheduling information when BOINC provides it.
 - Per-project status summaries and science descriptions for supported projects.
 - Statistics and My Impact pages for locally saved credit snapshots and observed task completions.
-- Hardware page for BOINC-reported processor, memory, and peak CPU/accelerator capability, plus live CPU and optional NVIDIA GPU utilization.
+- Hardware page for BOINC-reported processor, memory, and CPU benchmark and accelerator estimates, plus live CPU and optional NVIDIA GPU utilization.
 - Locally derived contribution achievements, plus optional hidden-window desktop notifications and start at login.
 - Tray support, single-instance launch behavior, and background polling while the dashboard window is hidden.
 - Local contribution history saved in the application data directory as `history.json`, with JSON import and export.
 - Text-size and motion preferences, plus an option to close the window to the system tray.
 
-The Community page is still planned. CPU utilization is measured locally. NVIDIA GPU utilization is available when NVML can access a supported NVIDIA driver; other GPU vendors may not report live load. BOINC peak capability is not measured throughput, and temperature and power draw are not available.
+The Community page is still planned. CPU utilization is measured locally. NVIDIA GPU utilization is available when NVML can access a supported NVIDIA driver; other GPU vendors may not report live load. The CPU estimate scales Whetstone by the reported logical processor count. GPU estimates scale by device count. These estimates describe capability and cannot predict application throughput.
 
 ## Requirements
 
@@ -46,7 +46,7 @@ To run only the web interface in a browser:
 pnpm dev
 ```
 
-The browser preview does not connect to BOINC; BOINC RPC access is provided by the Tauri Rust backend.
+The browser preview uses a simulated client that updates every three seconds. Only the desktop app reads local BOINC data. Simulated tasks never enter native contribution history.
 
 ## Build
 
@@ -84,7 +84,16 @@ The Rust backend reads project status, live results, recent reported results, an
 
 BOINC GUI RPC data stays on the computer. The app connects only to the local client, does not read or store `gui_rpc_auth.cfg` credentials, and does not send task or contribution data to a remote service.
 
+## Monitoring assumptions
+
+Deadlines use earliest-deadline-first scheduling, separate CPU and GPU slots and reported logical CPU counts. BOINC resource limits, project priorities, accelerator compatibility, transfer times, pauses and missing estimates can change the result. Health checks suppress preference pauses and watch for both CPU activity and progress. Dated failures remain in the session for 24 hours from completion. Undated failures appear separately while BOINC reports them.
+
+The projection uses the latest 30 days of snapshots and requires at least seven days of observations. New or returning projects start with their first reading as a baseline. Calendar summaries use the local time zone.
+
 ## Local history
+
+Keep the existing application identifier `org.boinc.sciencedashboard` for upgrades. Changing it requires migration of both WebView settings and local history. A completion is a successful local result, not proof of server validation. Older history files lack outcome codes. Only entries contradicted by a currently known failure can be corrected automatically.
+
 
 The Rust background poller is the only writer of native contribution history. It records a credit snapshot when project values or task counts change, and otherwise keeps an hourly sample. Writes use a temporary file before replacing `history.json` under Tauri's application data directory. Snapshots and task-state records are capped at 20,000 entries. Use **My impact** to export the file or merge a previous export.
 

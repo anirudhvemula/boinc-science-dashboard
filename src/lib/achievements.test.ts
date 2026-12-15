@@ -16,3 +16,14 @@ describe("achievements", () => {
     expect(achievements.find((item) => item.id === "five-projects")?.progress).toBe(2);
   });
 });
+
+it("uses actual completion order and skips unnamed project URLs", () => {
+  const h = emptyHistory();
+  h.completions = ["a", "", "b"].map((projectUrl,i) => ({
+    projectUrl, id:String(i),taskId:String(i),taskName:"task",projectName:"project",
+    observedAt:new Date(10000+i).toISOString(), completedAt:new Date(3000-i*1000).toISOString()
+  }));
+  const badges = getAchievements(h);
+  expect(badges[0].unlockedAt).toBe(h.completions[2].completedAt);
+  expect(badges.find(b=>b.id==="two-projects")?.unlockedAt).toBe(h.completions[0].completedAt);
+});

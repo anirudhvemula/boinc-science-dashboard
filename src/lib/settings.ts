@@ -9,5 +9,15 @@ export const fontScaleOptions = [
   { value: "maximum", label: "150%" },
 ] as const;
 
-export const fontScales = fontScaleOptions.map(({ value }) => value) as readonly string[];
+export const fontScales = fontScaleOptions.map(({ value }) => value);
 export const motionModes = ["system", "reduced", "full"] as const;
+export const numberFormatOptions = [
+  { value: "system", label: "System default" },
+  { value: "international", label: "International · 1,000,000" },
+  { value: "compact", label: "Compact · 39.9M" },
+] as const;
+export const numberFormats = numberFormatOptions.map(({ value }) => value);
+
+export type FontScale = typeof fontScales[number];
+export type MotionMode = typeof motionModes[number];
+export type NumberFormat = typeof numberFormats[number];

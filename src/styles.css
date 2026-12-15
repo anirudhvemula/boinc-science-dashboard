@@ -172,3 +172,4 @@ html[data-visible="false"] *, html[data-visible="false"] *::before, html[data-vi
 .achievement-progress { height: 3px; overflow: hidden; border-radius: 4px; background: rgba(159, 183, 190, .11); }
 .achievement-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #4bafa9, #8ae6d5); }
 .achievement-card small { display: block; margin-top: 7px; color: #70858b; font: 8px var(--mono); }
+.task-status.error {padding:3px 7px;border-radius:999px;color:#ff929d; background:rgba(240,75,99,.12)} .task-status.error i {background:currentColor;box-shadow:0 0 7px currentColor}

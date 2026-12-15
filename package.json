@@ -1,14 +1,14 @@
 {
   "name": "boinc-science-dashboard",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.7",
   "type": "module",
   "packageManager": "pnpm@11.25.0",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420",
-    "build": "tsc -b && vite build",
+    "build": "tsc -p tsconfig.node.json && tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "lint": "eslint src",
+    "lint": "eslint src --max-warnings 0",
     "test": "vitest run",
     "test:backend": "cargo test --manifest-path src-tauri/Cargo.toml",
     "tauri": "tauri"
@@ -36,3 +36,5 @@
     "vitest": "^5.1.2"
   }
 }
+
+

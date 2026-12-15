@@ -7,14 +7,16 @@ import { emptyHistory, mergeHistory, parseHistory, readHistory } from "../histor
 import type { ContributionHistory } from "../types";
 
 export function useHistory({
+  desktopNotifications,
   appVisibleRef,
   milestoneSoundRef,
 }: {
+  desktopNotifications: boolean;
   appVisibleRef: MutableRefObject<boolean>;
   milestoneSoundRef: MutableRefObject<boolean>;
 }) {
   const [history, setHistory] = useState<ContributionHistory>(() => isTauri() ? emptyHistory() : readHistory());
-  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyLoaded, setHistoryLoaded] = useState(() => !isTauri());
   const [message, setMessage] = useState<string | null>(null);
   const [milestoneMessage, setMilestoneMessage] = useState<string | null>(null);
   const completionCountRef = useRef<number | null>(null);
@@ -22,7 +24,7 @@ export function useHistory({
   const historyEventReceivedRef = useRef(false);
 
   useEffect(() => {
-    if (!isTauri()) { setHistoryLoaded(true); return; }
+    if (!isTauri()) return;
     let cancelled = false;
     void invoke<unknown>("get_history")
       .then((stored) => {
@@ -40,19 +42,19 @@ export function useHistory({
   useEffect(() => {
     if (!historyLoaded || isTauri()) return;
     try { localStorage.setItem("boinc-contribution-history-v1", JSON.stringify(history)); }
-    catch { setMessage("Browser storage is full. Export your history to a file to keep a backup."); }
+    catch { queueMicrotask(() => setMessage("Browser storage is full. Export your history to a file to keep a backup.")); }
   }, [history, historyLoaded]);
 
   useEffect(() => {
     if (!isTauri()) return;
     let cancelled = false;
     let unlisten: (() => void) | undefined;
-    void listen<unknown>("contribution-history-updated", (event) => {
+    void listen<ContributionHistory>("contribution-history-updated", (event) => {
       try {
-        const updated = parseHistory(event.payload);
+        const updated = event.payload;
         historyEventReceivedRef.current = true;
         const priorCount = completionCountRef.current;
-        if (priorCount !== null && updated.completions.length > priorCount && !appVisibleRef.current && localStorage.getItem("boinc-desktop-notifications") === "true") {
+        if (priorCount !== null && updated.completions.length > priorCount && !appVisibleRef.current && desktopNotifications) {
           for (const completion of updated.completions.slice(priorCount)) {
             sendDesktopNotification("BOINC task completed", `${completion.projectName}: ${completion.taskName}`);
           }
@@ -66,7 +68,7 @@ export function useHistory({
       if (cancelled) stop(); else unlisten = stop;
     }).catch(() => undefined);
     return () => { cancelled = true; unlisten?.(); };
-  }, [appVisibleRef]);
+  }, [appVisibleRef, desktopNotifications]);
 
   useEffect(() => {
     if (!historyLoaded) return;
@@ -82,10 +84,10 @@ export function useHistory({
     const description = `${milestone.toLocaleString()} locally observed completed task results`;
     setMilestoneMessage(description);
     if (milestoneSoundRef.current) playMilestoneSound();
-    if (isTauri() && !appVisibleRef.current && localStorage.getItem("boinc-desktop-notifications") === "true") {
+    if (isTauri() && !appVisibleRef.current && desktopNotifications) {
       sendDesktopNotification("BOINC milestone reached", description);
     }
-  }, [appVisibleRef, history.completions.length, historyLoaded, milestoneSoundRef]);
+  }, [appVisibleRef, desktopNotifications, history.completions.length, historyLoaded, milestoneSoundRef]);
 
   const exportHistory = useCallback(async () => {
     const fileName = `boinc-contribution-history-${new Date().toISOString().slice(0, 10)}.json`;
@@ -119,7 +121,7 @@ export function useHistory({
       milestoneCountRef.current = merged.completions.length;
       historyEventReceivedRef.current = true;
       setHistory(merged);
-      setMessage(`Merged ${merged.snapshots.length} dated snapshots and ${merged.completions.length} completion events. Existing entries were preserved.`);
+      setMessage(`Added ${merged.snapshots.length - history.snapshots.length} dated snapshots and ${merged.completions.length - history.completions.length} completion events. Existing entries were preserved.`);
     } catch {
       setMessage("Could not import history. Choose a BOINC contribution-history JSON export.");
     }
@@ -156,6 +158,6 @@ function playMilestoneSound(): void {
     gain.connect(context.destination);
     oscillator.start();
     oscillator.stop(context.currentTime + 0.19);
-    void context.close();
+    oscillator.onended = () => void context.close();
   } catch { /* Audio is optional and browser policy may block it. */ }
 }

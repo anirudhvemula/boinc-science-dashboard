@@ -73,9 +73,10 @@ pub struct ClientStatus {
 pub enum ResourceKind {
     Cpu,
     Gpu,
+    Unknown,
 }
 
-#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, TS)]
+#[derive(Debug, Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, TS)]
 #[ts(export)]
 pub enum TaskStatus {
     #[serde(rename = "Running")]
@@ -119,6 +120,24 @@ pub enum TaskStatus {
 }
 
 impl TaskStatus {
+    pub fn failed(self) -> bool {
+        matches!(
+            self,
+            Self::Aborted
+                | Self::CouldNotStart
+                | Self::ComputationError
+                | Self::UploadFailed
+                | Self::ReportedWithError
+        )
+    }
+
+    pub fn successful(self) -> bool {
+        matches!(
+            self,
+            Self::ReadyToReport | Self::Reported | Self::ReportedRecently
+        )
+    }
+
     pub fn is_active(self) -> bool {
         matches!(
             self,
@@ -459,8 +478,21 @@ fn rpc_request(stream: &mut TcpStream, request: &str) -> Result<String, String> 
         }
         if let Some(end) = chunk[..count].iter().position(|byte| *byte == 0x03) {
             response.extend_from_slice(&chunk[..end]);
-            return String::from_utf8(response)
-                .map_err(|error| format!("BOINC sent invalid UTF-8 ({error})"));
+            let reply = String::from_utf8(response)
+                .map_err(|error| format!("BOINC sent invalid UTF-8 ({error})"))?;
+            if reply.contains("<unauthorized") {
+                return Err(
+                    "BOINC requires GUI RPC authentication. Check local client access.".into(),
+                );
+            }
+            if reply.contains("<error>") {
+                if let Ok(doc) = Document::parse(&reply) {
+                    if let Some(message) = child_text(doc.root_element(), "error") {
+                        return Err(format!("BOINC RPC error: {message}"));
+                    }
+                }
+            }
+            return Ok(reply);
         }
         response.extend_from_slice(&chunk[..count]);
         if response.len() > MAX_RESPONSE_BYTES {
@@ -487,7 +519,8 @@ fn parse_projects(xml: &str) -> Result<Vec<ProjectData>, String> {
         .descendants()
         .find(|node| node.has_tag_name("projects"));
     let mut projects = Vec::new();
-    if let Some(projects_node) = projects_node {
+    {
+        let projects_node = projects_node.ok_or("Missing BOINC projects_node in RPC response")?;
         for project in projects_node
             .children()
             .filter(|node| node.has_tag_name("project"))
@@ -529,7 +562,8 @@ fn parse_tasks(xml: &str, projects: &[ProjectData]) -> Result<Vec<Task>, String>
         .descendants()
         .find(|node| node.has_tag_name("results"));
     let mut tasks = Vec::new();
-    if let Some(results_node) = results_node {
+    {
+        let results_node = results_node.ok_or("Missing BOINC results_node in RPC response")?;
         for result in results_node
             .children()
             .filter(|node| node.has_tag_name("result"))
@@ -552,7 +586,7 @@ fn parse_tasks(xml: &str, projects: &[ProjectData]) -> Result<Vec<Task>, String>
                 .unwrap_or(-1);
             let ready_to_report = bool_child(result, "ready_to_report");
             let got_server_ack = bool_child(result, "got_server_ack");
-            let status = task_status(
+            let mut status = task_status(
                 state,
                 active_state.as_deref(),
                 scheduler_state,
@@ -560,7 +594,19 @@ fn parse_tasks(xml: &str, projects: &[ProjectData]) -> Result<Vec<Task>, String>
                 ready_to_report,
                 got_server_ack,
             );
-            let completed = state == 5 || ready_to_report || got_server_ack;
+            if status.successful()
+                && integer_child(result, "exit_status").is_some_and(|code| code != 0)
+            {
+                status = if got_server_ack {
+                    TaskStatus::ReportedWithError
+                } else {
+                    TaskStatus::ComputationError
+                };
+            }
+            if status.successful() && state != 5 {
+                status = TaskStatus::UnknownStatus;
+            }
+            let completed = state == 5 && status.successful();
             let progress = active_task
                 .and_then(|node| child_text(node, "fraction_done"))
                 .and_then(|value| value.parse::<f64>().ok())
@@ -639,7 +685,9 @@ fn parse_old_results(xml: &str, projects: &[ProjectData]) -> Result<Vec<Task>, S
         .descendants()
         .find(|node| node.has_tag_name("old_results"));
     let mut tasks = Vec::new();
-    if let Some(old_results_node) = old_results_node {
+    {
+        let old_results_node =
+            old_results_node.ok_or("Missing BOINC old_results_node in RPC response")?;
         for result in old_results_node
             .children()
             .filter(|node| node.has_tag_name("old_result"))
@@ -672,7 +720,7 @@ fn parse_old_results(xml: &str, projects: &[ProjectData]) -> Result<Vec<Task>, S
                 remaining_seconds: None,
                 deadline: None,
                 resource: None,
-                resource_kind: ResourceKind::Cpu,
+                resource_kind: ResourceKind::Unknown,
                 cpu_count: None,
                 final_cpu_time: numeric_child(result, "cpu_time"),
                 final_elapsed_time: numeric_child(result, "elapsed_time"),
@@ -705,6 +753,17 @@ fn task_status(
     ready_to_report: bool,
     got_server_ack: bool,
 ) -> TaskStatus {
+    match state {
+        3 => return TaskStatus::ComputationError,
+        6 => return TaskStatus::Aborted,
+        7 => return TaskStatus::UploadFailed,
+        _ => {}
+    }
+    match active_state {
+        Some("6") => return TaskStatus::Aborted,
+        Some("7") => return TaskStatus::CouldNotStart,
+        _ => {}
+    }
     if got_server_ack {
         return TaskStatus::Reported;
     }
@@ -746,9 +805,12 @@ fn classify_resource(resources: Option<&str>, plan_class: Option<&str>) -> Resou
         .collect::<Vec<_>>()
         .join(" ")
         .to_ascii_lowercase();
-    if ["gpu", "cuda", "opencl", "nvidia", "radeon", "amd", "ati"]
+    if ["gpu", "cuda", "opencl", "nvidia", "radeon"]
         .iter()
         .any(|needle| details.contains(needle))
+        || details
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|word| matches!(word, "amd" | "ati"))
     {
         ResourceKind::Gpu
     } else {
@@ -761,8 +823,9 @@ fn cpu_count_from_resources(resources: &str) -> Option<f64> {
     let cpu_index = lowered.find("cpu")?;
     let preceding = resources[..cpu_index].trim_end();
     let token = preceding.split_whitespace().last()?;
-    let numeric =
-        token.trim_end_matches(|character: char| !character.is_ascii_digit() && character != '.');
+    let numeric = token
+        .trim_start_matches('(')
+        .trim_end_matches(|character: char| !character.is_ascii_digit() && character != '.');
     let count = numeric.parse::<f64>().ok()?;
     (count.is_finite() && count >= 0.0).then_some(count)
 }
@@ -773,6 +836,9 @@ pub fn dedupe_tasks(tasks: Vec<Task>) -> Vec<Task> {
     for task in tasks {
         if let Some(index) = indexes.get(&task.id).copied() {
             let existing: &mut Task = &mut deduplicated[index];
+            if existing.resource_kind == ResourceKind::Unknown {
+                existing.resource_kind = task.resource_kind;
+            }
             if existing.application.is_none() {
                 existing.application = task.application;
             }
@@ -788,9 +854,19 @@ pub fn dedupe_tasks(tasks: Vec<Task>) -> Vec<Task> {
             if existing.completed_at.is_none() {
                 existing.completed_at = task.completed_at;
             }
-            existing.completed |= task.completed;
+            if !existing.status.failed()
+                && (task.status.failed() || (!existing.completed && task.completed))
+            {
+                existing.status = task.status;
+            }
+            existing.completed = existing.status.successful();
             existing.reported |= task.reported;
-            existing.ready_to_report |= task.ready_to_report;
+            if existing.reported && existing.completed {
+                existing.status = TaskStatus::Reported;
+                existing.progress = Some(1.0);
+            }
+            existing.ready_to_report =
+                !existing.reported && (existing.ready_to_report || task.ready_to_report);
             existing.got_server_ack |= task.got_server_ack;
         } else {
             indexes.insert(task.id.clone(), deduplicated.len());
@@ -844,6 +920,64 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_successful_results_enter_history() {
+        use crate::{empty_history, update_history, DashboardSnapshot, HardwareTelemetry};
+        let mut history = empty_history();
+        let mut snapshot = DashboardSnapshot {
+            sequence: 1, endpoint: "local".into(), client_version: None, projects: vec![],
+            tasks: parse_tasks("<results><result><name>x</name><state>2</state></result><result><name>done</name><state>5</state></result></results>", &[]).unwrap(),
+            client_status: None, host_info: None, hardware_telemetry: HardwareTelemetry::default()
+        };
+        update_history(&mut history, &snapshot, "2026-01-01T00:00:00Z");
+        assert_eq!(history["completions"].as_array().unwrap().len(), 0);
+        snapshot.tasks = parse_tasks(
+            "<results><result><name>x</name><state>5</state></result></results>",
+            &[],
+        )
+        .unwrap();
+        snapshot.tasks.extend(parse_old_results("<old_results><old_result><result_name>bad</result_name><exit_status>1</exit_status><completed_time>1767225605</completed_time></old_result></old_results>", &[]).unwrap());
+        for _ in 0..2 {
+            update_history(&mut history, &snapshot, "2026-01-01T00:00:10Z");
+            assert_eq!(history["completions"].as_array().unwrap().len(), 1);
+            assert_eq!(history["completions"][0]["taskName"], "x");
+        }
+    }
+
+    #[test]
+    fn rejects_missing_results_and_non_gpu_architectures() {
+        assert!(parse_tasks("<unauthorized/>", &[]).is_err());
+        assert_eq!(
+            classify_resource(None, Some("native_amd64")),
+            ResourceKind::Cpu
+        );
+        assert_eq!(
+            classify_resource(None, Some("ati_opencl")),
+            ResourceKind::Gpu
+        );
+    }
+
+    #[test]
+    fn failures_override_reporting_flags_and_duplicate_successes() {
+        for (state, code, expected) in [
+            (3, 0, TaskStatus::ComputationError),
+            (6, 0, TaskStatus::Aborted),
+            (7, 0, TaskStatus::UploadFailed),
+            (5, 1, TaskStatus::ReportedWithError),
+        ] {
+            let xml = format!("<results><result><name>x</name><state>{state}</state><exit_status>{code}</exit_status><ready_to_report>1</ready_to_report><got_server_ack>1</got_server_ack></result></results>");
+            let failed = parse_tasks(&xml, &[]).unwrap().remove(0);
+            assert_eq!(failed.status, expected);
+            assert!(!failed.completed);
+            let success = parse_old_results("<old_results><old_result><result_name>x</result_name><exit_status>0</exit_status></old_result></old_results>",&[]).unwrap().remove(0);
+            for pair in [vec![success.clone(), failed.clone()], vec![failed, success]] {
+                let results = dedupe_tasks(pair);
+                assert_eq!(results.len(), 1);
+                assert!(!results[0].completed);
+            }
+        }
+    }
+
+    #[test]
     fn parses_project_and_live_task_fields() {
         let projects = r#"<boinc_gui_rpc_reply><projects><project><master_url>https://example.test/</master_url><project_name>Sample Science</project_name><host_total_credit>42.5</host_total_credit><host_expavg_credit>1.25</host_expavg_credit><user_total_credit>123.5</user_total_credit><user_expavg_credit>2.25</user_expavg_credit></project></projects></boinc_gui_rpc_reply>"#;
         let results = r#"<boinc_gui_rpc_reply><results><result><name>unit_42</name><project_url>https://example.test/</project_url><app_name>sample_app</app_name><state>2</state><report_deadline>1900000000</report_deadline><estimated_cpu_time_remaining>120</estimated_cpu_time_remaining><resources>0.5 CPUs + 1 NVIDIA GPU</resources><ready_to_report>0</ready_to_report><got_server_ack>0</got_server_ack><final_cpu_time>4.5</final_cpu_time><received_time>1700000000</received_time><active_task><active_task_state>1</active_task_state><scheduler_state>2</scheduler_state><fraction_done>0.375</fraction_done><current_cpu_time>3.25</current_cpu_time><elapsed_time>4</elapsed_time><progress_rate>0.001</progress_rate><working_set_size_smoothed>1048576</working_set_size_smoothed><slot>2</slot><estimated_cpu_time_remaining>118.5</estimated_cpu_time_remaining></active_task></result></results></boinc_gui_rpc_reply>"#;
@@ -891,11 +1025,13 @@ mod tests {
             r#"<boinc_gui_rpc_reply><old_results><old_result><result_name>same_name</result_name><project_url>{project_url}</project_url><app_name>sample_app</app_name><exit_status>0</exit_status><cpu_time>12.5</cpu_time><elapsed_time>14</elapsed_time><completed_time>1700000123</completed_time></old_result><old_result><result_name>reported_elsewhere</result_name><project_url>{project_url}</project_url><exit_status>0</exit_status></old_result></old_results></boinc_gui_rpc_reply>"#
         );
         let mut tasks = parse_tasks(&current, &projects).unwrap();
+        tasks[0].progress = Some(0.42);
         tasks.extend(parse_old_results(&old, &projects).unwrap());
         let tasks = dedupe_tasks(tasks);
         assert_eq!(tasks.len(), 2);
-        assert_eq!(tasks[0].status, TaskStatus::ReadyToReport);
+        assert_eq!(tasks[0].status, TaskStatus::Reported);
         assert_eq!(tasks[1].status, TaskStatus::ReportedRecently);
+        assert_eq!(tasks[0].progress, Some(1.0));
         assert_eq!(tasks[0].final_cpu_time, Some(12.5));
         assert_eq!(tasks[0].completed_at, Some(1_700_000_123.0));
     }
@@ -931,4 +1067,10 @@ mod tests {
             TaskStatus::UploadFailed
         );
     }
+}
+
+#[test]
+fn parenthesized_cpu_fraction() {
+    assert_eq!(cpu_count_from_resources("(0.5 CPUs)"), Some(0.5));
+    assert_eq!(cpu_count_from_resources("-1 CPUs"), None);
 }

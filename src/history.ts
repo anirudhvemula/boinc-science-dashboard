@@ -50,7 +50,11 @@ export function parseHistory(value: unknown): ContributionHistory {
     if (!candidate || typeof candidate !== "object") return [];
     const event = candidate as ContributionHistory["completions"][number];
     if (![event.id, event.taskId, event.taskName, event.projectName, event.projectUrl].every((part) => typeof part === "string") || !isDate(event.observedAt)) return [];
-    return [{ ...event, completedAt: isDate(event.completedAt) ? event.completedAt : null }];
+    return [{
+      ...event,
+      completedAt: isDate(event.completedAt) ? event.completedAt : null,
+      resourceKind: event.resourceKind === "cpu" || event.resourceKind === "gpu" ? event.resourceKind : null,
+    }];
   });
 
   const states = raw.taskStates && typeof raw.taskStates === "object" ? raw.taskStates : {};
@@ -65,32 +69,30 @@ export function parseHistory(value: unknown): ContributionHistory {
 }
 
 export function mergeHistory(current: ContributionHistory, imported: ContributionHistory): ContributionHistory {
-  const trackingStartedAt = [current.trackingStartedAt, imported.trackingStartedAt].filter((item): item is string => !!item).sort()[0] ?? null;
+  const trackingStartedAt = [current.trackingStartedAt, imported.trackingStartedAt].filter((item): item is string => !!item).sort((a,b) => Date.parse(a) - Date.parse(b))[0] ?? null;
   return {
     version: 1,
     trackingStartedAt,
-    snapshots: dedupeSnapshots([...current.snapshots, ...imported.snapshots]),
+    snapshots: dedupeSnapshots([...imported.snapshots, ...current.snapshots]),
     completions: dedupeCompletions([...current.completions, ...imported.completions]),
     taskStates: { ...imported.taskStates, ...current.taskStates },
   };
 }
 
-export function isActiveStatus(status: string): boolean {
-  return ["Running", "Active", "Finishing", "Wrapping up", "Stopping"].includes(status);
-}
+
 
 function dedupeSnapshots(snapshots: HistorySnapshot[]): HistorySnapshot[] {
   const byTime = new Map<string, HistorySnapshot>();
   for (const snapshot of snapshots) {
     byTime.set(snapshot.capturedAt, snapshot);
   }
-  return [...byTime.values()].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
+  return [...byTime.values()].sort((a, b) => Date.parse(a.capturedAt) - Date.parse(b.capturedAt));
 }
 
 function dedupeCompletions(events: ContributionHistory["completions"]): ContributionHistory["completions"] {
   const byId = new Map<string, ContributionHistory["completions"][number]>();
   for (const event of events) if (!byId.has(event.id)) byId.set(event.id, event);
-  return [...byId.values()].sort((a, b) => a.observedAt.localeCompare(b.observedAt));
+  return [...byId.values()].sort((a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt));
 }
 
 function isDate(value: unknown): value is string {

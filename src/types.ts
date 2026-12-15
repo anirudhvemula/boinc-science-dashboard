@@ -7,7 +7,7 @@ export type { DashboardSnapshot } from "../src-tauri/bindings/DashboardSnapshot"
 export type { HostInfo } from "../src-tauri/bindings/HostInfo";
 export type { CoprocessorInfo } from "../src-tauri/bindings/CoprocessorInfo";
 
-export type Section = "Dashboard" | "Experiments" | "Statistics" | "My Impact" | "Explore Science" | "Hardware" | "Community" | "Settings";
+export type Section = "Health Center" | "Dashboard" | "Experiments" | "Statistics" | "My Impact" | "Explore Science" | "Hardware" | "Community" | "Settings";
 
 export type HistoryProject = {
   name: string;
@@ -34,6 +34,7 @@ export type CompletionEvent = {
   projectUrl: string;
   observedAt: string;
   completedAt: string | null;
+  resourceKind?: "cpu" | "gpu" | null;
 };
 
 export type ContributionHistory = {

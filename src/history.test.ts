@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { emptyHistory, isActiveStatus, mergeHistory, parseHistory } from "./history";
+import { isActiveStatus } from "./lib/status";
+import { emptyHistory, mergeHistory, parseHistory } from "./history";
 
 describe("contribution history", () => {
   it("keeps distinct samples from the same UTC day", () => {

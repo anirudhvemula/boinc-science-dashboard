@@ -1,0 +1,20 @@
+.insight-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(345px,100%),1fr));gap:14px;margin-bottom:18px}
+.monitor {min-width:0;padding:20px;border:1px solid var(--stroke);border-radius:12px;background:#0c1b25;color:#c2d4da;font-size:12px}
+.monitor.projects {grid-column:1/-1}
+.monitor h2,.solo-chart h3 {font:600 16px var(--display);margin:0}
+.monitor header,.rates {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.monitor p,.monitor small {display:block;color:#96abb5;line-height:1.55;margin:10px 0}
+.monitor small {overflow-wrap:anywhere;max-width:320px;margin:3px 0}
+.monitor .warning {color:#ffc184}
+.monitor-scroll,.periods {overflow:auto;max-height:50vh}
+.monitor table {width:100%;text-align:left;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.monitor td,.monitor th {padding:10px 8px;border-bottom:1px solid var(--stroke)}
+.monitor th {position:sticky;top:0;background:#10232f;color:#96ceca}
+.rates {margin:18px 0}
+.rates b {display:block;font:600 21px var(--display);color:var(--cyan)}
+.monitor input {width:85px;background:#09131b;color:inherit;border:1px solid var(--stroke-strong);border-radius:5px;padding:6px}
+.periods {max-height:165px}
+.periods div {display:grid;grid-template-columns:95px 1fr 45px;align-items:center;padding:6px;gap:8px}
+.periods i {height:6px;border-radius:4px;background:var(--cyan)}
+.solo-chart {margin-top:24px;padding-top:16px;border-top:1px solid var(--stroke)}
+

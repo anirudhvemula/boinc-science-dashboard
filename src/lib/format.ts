@@ -15,9 +15,9 @@ export function suspendReasonLabel(reason: number): string {
 }
 
 export function runModeLabel(mode: number | null | undefined): string {
-  if (mode === 0) return "Always run";
-  if (mode === 1) return "Run based on preferences";
-  if (mode === 2) return "Suspended in BOINC Manager";
+  if (mode === 1) return "Always run";
+  if (mode === 2) return "Run based on preferences";
+  if (mode === 3) return "Suspended in BOINC Manager";
   return "Not reported";
 }
 
@@ -37,13 +37,14 @@ export function formatDate(epochSeconds: number): string {
   return Number.isNaN(date.getTime()) ? "Not provided" : date.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 }
 
-export function formatCredit(value: number): string {
-  return value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+export function formatCredit(value: number, format = "system"): string {
+  if (format === "compact") return new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+  return value.toLocaleString(format === "international" ? "en-US" : undefined, { maximumFractionDigits: 1 });
 }
 
 export function formatBytes(value: number): string {
   if (!Number.isFinite(value) || value < 0) return "—";
-  return `${(value / 1_073_741_824).toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`;
+  return `${(value / 1_073_741_824).toLocaleString(undefined, { maximumFractionDigits: 1 })} GiB`;
 }
 
 export function formatFlops(value: number | null): string {
@@ -58,10 +59,21 @@ export function formatPercent(value: number | null | undefined): string {
   return value == null || !Number.isFinite(value) ? "—" : `${Math.round(value)}%`;
 }
 
-export function totalPeakFlops(host: HostInfo | null) {
-  if (!host) return null;
-  const values = [host.cpuPeakFlops, ...host.coprocessors.map((device) => device.peakFlops)].filter((value): value is number => value !== null && Number.isFinite(value) && value > 0);
-  return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+export function cpuBenchmark(host?: HostInfo | null) {
+  return host?.cpuPeakFlops ? host.cpuPeakFlops * (host.cpuCount ?? 1) : null;
+}
+
+export function gpuEstimate(host?: HostInfo | null) {
+  return host?.coprocessors.reduce((sum, d) => sum + (d.peakFlops ?? 0) * (d.count ?? 1), 0) || null;
+}
+
+export function totalEstimatedFlops(host: HostInfo | null) {
+  return ((cpuBenchmark(host) ?? 0) + (gpuEstimate(host) ?? 0)) || null;
+}
+
+export function localDay(input: string | Date) {
+  const d = new Date(input);
+  return [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
 }
 
 export function formatAxisValue(value: number): string {
@@ -72,5 +84,5 @@ export function formatAxisValue(value: number): string {
 
 export function formatDateTime(value: string): string {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }

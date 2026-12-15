@@ -1,6 +1,47 @@
 # Changelog
+ 
+## 0.1.7 - 2026-12-15
 
-## Unreleased
+- Refresh BOINC metadata before publishing reconnect snapshots and retry recent results on the next live poll after an error.
+- Validate Gist IDs and commit settings only on success. Ignore stale push responses and release the scheduler on cancellation.
+- Compare history timestamps as instants, order achievements by completion time, and reset credit baselines when the host or counter changes.
+- Keep filters mounted, preserve task alerts during outages, and show overdue badges and zero-duration estimates.
+- Keep minimize separate from close-to-tray, protect browser preview and zoom state, and correct Escape and display wake handling.
+- Fix CPU parsing, merged progress, project accents, error badges, hardware cadence text, and stale viewer requests.
+
+## 0.1.6 - 2026-12-15
+
+- Count successful results only. Failed and aborted tasks remain visible with Hide reported enabled. Remove incorrect older completions when BOINC still supplies evidence of failure.
+- Add dismissible Health Center alerts, CPU-aware stall checks, queue-based deadline estimates and opt-in deadline notifications.
+- Use local calendar days, project-specific credit changes over up to 30 days and a shared registry for science, visuals and progression.
+- Scale CPU benchmarks and GPU estimates by device counts. Sample hardware every 30 seconds in the background and update charts on incoming snapshots.
+- Use scoped HTTP and HTTPS links, show opener errors and save desktop Impact PNGs through a native dialog.
+- Add simulated browser data, stronger lint and configuration checks, and regression tests.
+
+## 0.1.5 — 2026-12-15
+
+- Set music volume to 20%. Minimizing pauses the track. Restoring resumes from the same position only if music was playing.
+
+## 0.1.4 — 2026-12-15
+
+- Embedded Technology Ambient by VelarioMusic for offline looping playback. The speaker pauses and resumes the track.
+
+## 0.1.3 — 2026-12-15
+
+- Control Room scrolls at large text sizes and lists every running task matching the filters.
+- Navigation fits shorter windows, with the redundant sidebar caption and footer removed. Automatic scale compensates for the current WebView zoom.
+- Added scalable fullscreen, restore, Zen, monitor and speaker icons. Connection labels now distinguish live, connecting and disconnected states.
+- Enabling ambient sound in Settings starts playback immediately. A midrange chord replaces the bass-only signal. The header speaker resumes playback after restart.
+
+## 0.1.2 — 2026-12-15
+
+- Added Health Center and Deadline Monitor. Alerts use three consecutive failed reads, one minute without expected NVIDIA telemetry, or 15 minutes of continuous suspension or unchanged reported progress. A disconnected client stops contributing stale history.
+- Statistics now includes independent project scales, a completion timeline, project comparisons and estimated efficiency. The power input is optional and applies only to estimated active time.
+- Enabled Control Room by default and remember the local choice. Removed the blackout overlay and redundant Settings shortcut.
+- Enabled native fullscreen permissions. Replaced the synchronous Windows display power broadcast with a single window request and wake input handling.
+- Corrected BOINC run mode labels, fractional chart scales, remote destination updates and milestone sound playback.
+
+## Earlier changes
 
 ### Added
 
