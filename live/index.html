@@ -90,7 +90,9 @@ header{margin-bottom:20px;gap:6px}h1{font-size:18px}.logo{width:28px;height:28px
 <section class="panel" aria-label="Project statistics">
 <div class="row titles"><span>Project</span><span>Active</span><span>Tasks</span><span>Avg. progress</span><span>Host credit</span></div>
 <div id="list"></div></section>
+<!--
 <footer><span id="note"></span><a href="https://gist.github.com/anirudhvemula/f68d8fe0291274f2f7cd3babbfffcb1c" target="_blank" rel="noopener">View Gist ↗</a></footer>
+-->
 </main>
 <script>
 const seed={
@@ -179,7 +181,7 @@ function statusText(){
  $('age').dateTime=data.capturedAt;
  $('age').title=date.toLocaleString();
  $('age').textContent=m<0||m>=1440?date.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):m<1?'Just now':m<60?m+' min ago':Math.floor(m/60)+' hr ago';
- $('note').textContent=(mode==='error'?'Gist unavailable · ':mode==='checking'?'Saved snapshot · ':'')+date.toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' · '+(mode==='error'?'Retry':'Refresh')+' every 2 min';
+ $('note').textContent=(mode==='error'?'Gist unavailable · ':mode==='checking'?'Saved snapshot · ':'')+date.toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' · '+(mode==='error'?'Retry':'Refresh')+' every 5 min';
 }
 async function refresh(){
  const btn=$('refresh');if(btn.disabled)return;
