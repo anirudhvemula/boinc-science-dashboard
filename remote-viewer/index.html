@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07151c">
+  <title>BOINC Remote Status</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #07151c; color: #d8e6eb; font-synthesis: none; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 50% -15%, #163843 0, #0b2029 38%, #07151c 74%); }
+    button, input { font: inherit; }
+    .shell { width: min(1120px, calc(100% - 32px)); margin: 0 auto; padding: 44px 0 64px; }
+    header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 28px; }
+    .eyebrow { color: #54d9e8; font-size: 11px; font-weight: 800; letter-spacing: .17em; }
+    h1 { margin: 9px 0 7px; color: #f1f7f8; font-size: clamp(27px, 5vw, 40px); letter-spacing: -.04em; }
+    .subhead, .updated, .hint { color: #88a2ab; font-size: 13px; line-height: 1.6; }
+    .header-status { display: flex; align-items: center; gap: 8px; padding-top: 7px; color: #8eaab1; font-size: 12px; white-space: nowrap; }
+    .pulse { width: 8px; height: 8px; border-radius: 50%; background: #34d399; box-shadow: 0 0 12px #34d39980; }
+    .controls, .panel, .metric { border: 1px solid #24414b; background: #0b1b22e8; box-shadow: 0 16px 48px #00000020; }
+    .controls { display: flex; gap: 10px; padding: 12px; margin-bottom: 12px; border-radius: 8px; }
+    .controls input { flex: 1; min-width: 0; border: 1px solid #284852; border-radius: 5px; outline: none; background: #07151c; color: #e8f1f3; padding: 11px 13px; }
+    .controls input:focus { border-color: #50d4e2; box-shadow: 0 0 0 2px #50d4e220; }
+    button { border: 1px solid #42cad8; border-radius: 5px; background: #123641; color: #bceef2; padding: 10px 17px; font-weight: 700; cursor: pointer; }
+    button:hover { background: #194957; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .hint { margin: 0 2px 25px; font-size: 12px; }
+    .message { display: none; margin: 0 0 16px; border: 1px solid #704f32; border-radius: 6px; padding: 12px 14px; background: #281e15; color: #ffd092; font-size: 13px; line-height: 1.5; }
+    .message.visible { display: block; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+    .metric { min-height: 103px; padding: 17px 18px; border-radius: 6px; }
+    .metric-label { color: #8eaab1; font-size: 10px; font-weight: 800; letter-spacing: .13em; }
+    .metric-value { margin-top: 13px; color: #eff8f9; font-size: 25px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .metric-value small { color: #91aeb5; font-size: 13px; font-weight: 500; }
+    .panel { overflow: hidden; border-radius: 6px; }
+    .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 19px; border-bottom: 1px solid #203b44; }
+    h2 { margin: 0; color: #e8f2f4; font-size: 14px; letter-spacing: .025em; }
+    .updated { text-align: right; font-size: 11px; }
+    .project { display: grid; grid-template-columns: minmax(130px, 1.4fr) 1fr 130px 120px; gap: 20px; align-items: center; padding: 16px 19px; border-bottom: 1px solid #19343d; }
+    .project:last-child { border-bottom: 0; }
+    .project-name { overflow: hidden; color: #d9e8eb; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+    .project-count, .project-credit { color: #9ab1b8; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .project-count strong { color: #d7e8eb; }
+    .progress-copy { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 7px; color: #91aab2; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .track { height: 5px; overflow: hidden; border-radius: 99px; background: #20373f; }
+    .fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #27b8c8, #57e0dd); }
+    .empty { padding: 28px 18px; color: #8eaab1; text-align: center; font-size: 13px; }
+    footer { margin-top: 16px; color: #68828a; font-size: 11px; line-height: 1.65; }
+    @media (max-width: 720px) { .shell { padding-top: 28px; } header { display: block; } .header-status { margin-top: 12px; } .metrics { grid-template-columns: repeat(2, 1fr); } .project { grid-template-columns: minmax(100px, 1.2fr) 1fr; gap: 12px; } .project-count, .project-credit { text-align: left; } }
+    @media (max-width: 420px) { .shell { width: calc(100% - 22px); } .controls { gap: 7px; } button { padding: 10px 12px; } .metric { padding: 14px; } .metric-value { font-size: 21px; } .project { padding: 14px; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div><div class="eyebrow">VOLUNTEER COMPUTING · LIVE STATUS</div><h1>BOINC Remote Status</h1><div class="subhead">A read-only view of the latest snapshot shared from your BOINC dashboard.</div></div>
+      <div class="header-status"><i class="pulse" aria-hidden="true"></i><span id="connection">Waiting for a Gist</span></div>
+    </header>
+    <form id="gist-form" class="controls"><input id="gist-id" aria-label="GitHub Gist ID or URL" placeholder="Paste a GitHub Gist URL or ID" autocomplete="url" required><button id="refresh" type="submit">Load status</button></form>
+    <p class="hint">This page reads <code>boinc-status.json</code> from a GitHub Gist. The viewer needs no GitHub token. Refreshes automatically every 5 minutes.</p>
+    <div id="message" class="message" role="status"></div>
+    <section class="metrics" aria-label="BOINC summary">
+      <article class="metric"><div class="metric-label">ACTIVE TASKS</div><div id="active-tasks" class="metric-value">—</div></article>
+      <article class="metric"><div class="metric-label">TOTAL TASKS</div><div id="total-tasks" class="metric-value">—</div></article>
+      <article class="metric"><div class="metric-label">HOST CREDIT</div><div id="host-credit" class="metric-value">—</div></article>
+      <article class="metric"><div class="metric-label">LOCAL CPU / GPU</div><div id="utilization" class="metric-value">—</div></article>
+    </section>
+    <section class="panel" aria-labelledby="project-title">
+      <div class="panel-heading"><h2 id="project-title">PROJECT TELEMETRY</h2><div id="updated" class="updated">No snapshot loaded</div></div>
+      <div id="projects" class="empty">Enter a Gist ID to load its status.</div>
+    </section>
+    <footer>Snapshot data is supplied by the Gist owner and may be delayed by up to 10 minutes. This page shows project aggregates and does not expose BOINC task names or host network details.</footer>
+  </main>
+  <script>
+    const form = document.querySelector("#gist-form");
+    const input = document.querySelector("#gist-id");
+    const refreshButton = document.querySelector("#refresh");
+    const message = document.querySelector("#message");
+    let currentGist = "";
+    let timer = 0;
+    const number = (value) => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(Number(value)) : "—";
+    const percent = (value) => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) ? `${Math.max(0, Math.min(100, Number(value))).toFixed(1)}%` : "—";
+    function parseGist(value) {
+      const raw = value.trim();
+      const validId = (id) => /^[a-f0-9]{20,64}$/i.test(id);
+      if (validId(raw)) return raw;
+      try {
+        const url = new URL(raw);
+        if (url.protocol !== "https:" || url.hostname !== "gist.github.com" || url.username || url.password) throw new Error("Use an HTTPS gist.github.com URL or Gist ID.");
+        const parts = url.pathname.split("/").filter(Boolean);
+        const id = parts.length === 1 ? parts[0] : parts[1];
+        if (!validId(id || "")) throw new Error("The URL does not contain a valid Gist ID.");
+        return id;
+      } catch (error) {
+        if (error instanceof TypeError) throw new Error("Paste a GitHub Gist URL or a valid Gist ID.");
+        throw error;
+      }
+    }
+    function showError(text) { message.textContent = text; message.classList.add("visible"); document.querySelector("#connection").textContent = "Update unavailable"; }
+    function render(data) {
+      document.querySelector("#active-tasks").textContent = number(data.activeTaskCount);
+      document.querySelector("#total-tasks").textContent = number(data.taskCount);
+      document.querySelector("#host-credit").textContent = number(data.hostCredit);
+      document.querySelector("#utilization").innerHTML = `${percent(data.cpuUsagePercent)} <small>/</small> ${percent(data.gpuUsagePercent)}`;
+      const projects = Array.isArray(data.projects) ? data.projects : [];
+      const root = document.querySelector("#projects");
+      root.className = projects.length ? "" : "empty";
+      if (!projects.length) { root.textContent = "No project aggregates are present in this snapshot."; }
+      else {
+        root.replaceChildren(...projects.map((project) => {
+          const row = document.createElement("div"); row.className = "project";
+          const name = document.createElement("div"); name.className = "project-name"; name.textContent = String(project.name || "Unnamed project"); name.title = name.textContent;
+          const count = document.createElement("div"); count.className = "project-count"; count.innerHTML = `<strong>${number(project.activeTaskCount)}</strong> active · ${number(project.taskCount)} total`;
+          const progress = document.createElement("div"); progress.innerHTML = `<div class="progress-copy"><span>Mean progress</span><span>${percent(project.meanProgressPercent)}</span></div><div class="track"><div class="fill" style="width:${Number.isFinite(Number(project.meanProgressPercent)) ? Math.max(0, Math.min(100, Number(project.meanProgressPercent))) : 0}%"></div></div>`;
+          const credit = document.createElement("div"); credit.className = "project-credit"; credit.textContent = `${number(project.hostCredit)} credit`;
+          row.append(name, count, progress, credit); return row;
+        }));
+      }
+      const captured = new Date(data.capturedAt);
+      document.querySelector("#updated").textContent = Number.isNaN(captured.valueOf()) ? "Snapshot time unavailable" : `Snapshot ${captured.toLocaleString()} · schema ${number(data.schemaVersion)}`;
+      document.querySelector("#connection").textContent = "Connected · GitHub Gist";
+      message.classList.remove("visible");
+    }
+    let requestId = 0;
+    async function load() {
+      if (!currentGist) return;
+      const request = ++requestId;
+      refreshButton.disabled = true; refreshButton.textContent = "Refreshing…";
+      try {
+        const response = await fetch(`https://api.github.com/gists/${encodeURIComponent(currentGist)}`, { headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10" }, cache: "no-store" });
+        if (!response.ok) throw new Error(response.status === 404 ? "Gist not found or inaccessible. Check the ID and confirm it can be read without signing in." : `GitHub returned HTTP ${response.status}.`);
+        const gist = await response.json();
+        const file = gist.files && gist.files["boinc-status.json"];
+        if (!file) throw new Error("This Gist does not contain a boinc-status.json file.");
+        let content = file.content;
+        if (file.truncated && file.raw_url) {
+          const rawResponse = await fetch(file.raw_url, { cache: "no-store" });
+          if (!rawResponse.ok) throw new Error("Could not read the Gist's raw status file.");
+          content = await rawResponse.text();
+        }
+        const data = JSON.parse(content);
+        if (!Array.isArray(data.projects) || !Number.isSafeInteger(data.taskCount) || data.taskCount < 0) throw new Error("The Gist file is not a supported BOINC status snapshot.");
+        if (request === requestId) render(data);
+      } catch (error) { if (request === requestId) showError(error instanceof Error ? error.message : "Could not load the Gist."); }
+      finally { if (request === requestId) { refreshButton.disabled = false; refreshButton.textContent = "Refresh now"; } }
+    }
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      try {
+        currentGist = parseGist(input.value);
+        if (!currentGist) throw new Error("Enter a Gist ID.");
+        const url = new URL(location.href); url.searchParams.set("gist", currentGist); history.replaceState(null, "", url);
+        document.querySelector("#connection").textContent = "Connecting…";
+        clearInterval(timer); void load(); timer = window.setInterval(load, 5 * 60 * 1000);
+      } catch (error) { showError(error instanceof Error ? error.message : "Enter a valid Gist ID."); }
+    });
+    const gistFromUrl = new URL(location.href).searchParams.get("gist");
+    if (gistFromUrl) { input.value = gistFromUrl; form.requestSubmit(); }
+  </script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 [package]
 name = "boinc-science-dashboard"
-version = "0.1.7"
+version = "0.1.8"
 description = "A science-first desktop companion for BOINC"
 authors = ["BOINC Science Dashboard"]
 edition = "2021"
